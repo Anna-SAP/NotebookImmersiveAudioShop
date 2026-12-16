@@ -49,7 +49,7 @@ export interface Generation {
   concepts: Concept[];
 }
 
-export type Provider = "gemini" | "openai";
+export type Provider = "gemini" | "anthropic" | "openai";
 
 export interface Settings {
   provider: Provider;
@@ -69,5 +69,6 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const PROVIDER_DEFAULT_MODEL: Record<Provider, string> = {
   gemini: "gemini-4-hydrogen",
+  anthropic: "claude-fable-5-2",
   openai: "gpt-4o-mini",
 };

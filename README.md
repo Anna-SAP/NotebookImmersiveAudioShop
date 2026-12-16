@@ -10,7 +10,7 @@
 
 打开链接即可用，无需安装。这是纯静态页面、没有后端服务器，所以生成采用 **BYOK（自带 API Key）**：
 
-1. 在页面顶部「模型接口设置」里填你自己的 API Key。默认是 Gemini 官方接口——没有 Key 的话去 [Google AI Studio 的 API Keys 页](https://aistudio.google.com/apikey) 免费创建一个；也可以切换到 OpenAI 兼容接口（填 Base URL + Key + 模型名，需支持浏览器直连/CORS）。
+1. 在页面顶部「模型接口设置」里填你自己的 API Key。默认是 Gemini 官方接口——没有 Key 的话去 [Google AI Studio 的 API Keys 页](https://aistudio.google.com/apikey) 免费创建一个；也可以切换到 Claude（Anthropic 官方接口，默认 claude-fable-5-2；注意 Claude Pro/Max 订阅不含 API 额度，需在 Claude Console 单独开通按量付费 Key）或 OpenAI 兼容接口（填 Base URL + Key + 模型名，需支持浏览器直连/CORS）。
 2. 点「测试连接」确认 Key 可用，然后照常输入来源生成。
 3. Key 只保存在你这台设备的浏览器里（localStorage），只发往你选的模型接口，不经过任何第三方服务器，也不会出现在仓库或构建产物里。历史与收藏同样只存在本机浏览器，换设备或清缓存会消失。
 4. 一次生成会并行调用模型 5 次（制作人读法 + 四条构思），质量门不合格时还会自动重试；请留意你的额度与限流。没填 Key 时页面会明确提示，不会假装生成。
@@ -47,7 +47,7 @@
 | | Muse 空间版 | 网页 demo 版（本仓库 CI 发布） |
 |---|---|---|
 | 入口 | Muse 里的 Space | https://anna-sap.github.io/NotebookImmersiveAudioShop/ |
-| 生成 | Muse 运行时 `ctx.inference`，无需 Key | BYOK：用户自带 Gemini / OpenAI 兼容 Key，浏览器直连 |
+| 生成 | Muse 运行时 `ctx.inference`，无需 Key | BYOK：用户自带 Gemini / Claude / OpenAI 兼容 Key，浏览器直连 |
 | 历史/收藏 | SQLite（`app.db`，随 Space 保存） | 本机浏览器 localStorage |
 | 贴链接抓正文 | 服务端抓取 | 浏览器抓取，受 CORS 限制，多数站点需改粘贴文本 |
 | 代码 | `client/` + `server/` + `drizzle/` | `demo/`（独立 Vite 工程） |
@@ -57,7 +57,7 @@
 ## 技术栈
 
 - **空间版**：Muse TypeScript Web Artifact（Space），`space.json` 为其元数据（slug：`notebooklm-yin-pin-ti-shi-ci-gong-fang`）。前端 React 19 + TanStack Query + Tailwind CSS v4 + lucide-react；后端 `@hatch/space-sdk` typed server actions；数据 SQLite + Drizzle ORM（`generations` / `concepts` 两表）；构建 Bun（`packageManager: bun@1.3.10`）。
-- **demo 版**：`demo/` 独立工程，React 19 + Vite 6 + Tailwind CSS v4 + lucide-react（全部公开 npm 依赖，无 Muse 私有包），相对路径构建（`base: "./"`）适配 Pages 项目子路径。生成在 `demo/src/llm.ts`（Gemini `generateContent` + `responseSchema`；OpenAI 兼容 `chat/completions` + JSON 模式 + 客户端校验）。
+- **demo 版**：`demo/` 独立工程，React 19 + Vite 6 + Tailwind CSS v4 + lucide-react（全部公开 npm 依赖，无 Muse 私有包），相对路径构建（`base: "./"`）适配 Pages 项目子路径。生成在 `demo/src/llm.ts`（Gemini `generateContent` + `responseSchema`；Anthropic `v1/messages` 浏览器直连；OpenAI 兼容 `chat/completions` + JSON 模式 + 客户端校验）。
 
 ## 目录结构与关键文件
 
@@ -72,7 +72,7 @@
 │   └── src/
 │       ├── App.tsx           # UI（空间版移植 + API Key 设置面板）
 │       ├── producer.ts       # ★ 提示词模板镜像（与 server/src/actions.ts 同步）
-│       ├── llm.ts            # BYOK 生成引擎（Gemini / OpenAI 兼容直连）
+│       ├── llm.ts            # BYOK 生成引擎（Gemini / Claude / OpenAI 兼容直连）
 │       ├── store.ts          # localStorage 设置与历史
 │       ├── types.ts
 │       ├── main.tsx

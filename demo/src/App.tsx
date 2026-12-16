@@ -513,6 +513,7 @@ function SettingsPanel({
             {(
               [
                 ["gemini", "Gemini（官方接口）"],
+                ["anthropic", "Claude（Anthropic 官方）"],
                 ["openai", "OpenAI 兼容接口"],
               ] as Array<[Provider, string]>
             ).map(([value, label]) => (
@@ -545,7 +546,11 @@ function SettingsPanel({
               autoComplete="off"
               spellCheck={false}
               placeholder={
-                settings.provider === "gemini" ? "粘贴你的 Gemini API Key" : "粘贴你的 API Key"
+                settings.provider === "gemini"
+                  ? "粘贴你的 Gemini API Key"
+                  : settings.provider === "anthropic"
+                    ? "粘贴你的 Anthropic API Key（sk-ant-…）"
+                    : "粘贴你的 API Key"
               }
               className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] py-2.5 pl-3 pr-11 text-base outline-none focus:border-[var(--accent)]"
             />
@@ -570,6 +575,22 @@ function SettingsPanel({
                 Google AI Studio 的 API Keys 页
               </a>{" "}
               免费创建一个，粘贴到这里即可。
+            </p>
+          )}
+
+          {settings.provider === "anthropic" && (
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">
+              注意：Claude Pro / Max 订阅不含 API 额度，不能直接当 Key 用。需去{" "}
+              <a
+                href="https://platform.claude.com/settings/keys"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--accent-strong)] underline"
+              >
+                Claude Console
+              </a>{" "}
+              单独开通按量付费的 API Key（Fable 5.2 约 $8/$40 每百万 tokens，
+              Opus 5.5 约 $4/$20；一次生成 5 次调用，留意花费）。
             </p>
           )}
 
@@ -614,6 +635,12 @@ function SettingsPanel({
                 <option value="gemini-4-neon" />
                 <option value="gemini-4-carbon" />
                 <option value="gemini-flash-latest" />
+              </>
+            ) : settings.provider === "anthropic" ? (
+              <>
+                <option value="claude-fable-5-2" />
+                <option value="claude-opus-5-5" />
+                <option value="claude-sonnet-5-5" />
               </>
             ) : (
               <>

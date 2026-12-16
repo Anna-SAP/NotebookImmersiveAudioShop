@@ -2,6 +2,10 @@
 //
 // - Gemini：官方 generativelanguage.googleapis.com，Key 走 x-goog-api-key 头，
 //   用 responseSchema 约束结构化输出。
+// - Anthropic Claude：官方 api.anthropic.com/v1/messages，x-api-key 鉴权，
+//   带 anthropic-dangerous-direct-browser-access 头支持浏览器直连；
+//   JSON 形状说明 + 客户端校验。注意 Claude Pro/Max 订阅不含 API 额度，
+//   需在 Claude Console 单独开通按量付费的 API Key。
 // - OpenAI 兼容：POST {baseUrl}/chat/completions，Bearer 鉴权，
 //   json_object 模式 + 形状说明，客户端再做字段校验。
 // Key 只从 localStorage 读、只发往用户所选接口，不进仓库、不进构建产物。
@@ -248,6 +252,54 @@ async function callOpenAiCompatible(
   return parseJsonText(text);
 }
 
+const ANTHROPIC_BASE = "https://api.anthropic.com/v1";
+
+function anthropicHeaders(apiKey: string): Record<string, string> {
+  return {
+    "content-type": "application/json",
+    "x-api-key": apiKey,
+    "anthropic-version": "2023-06-01",
+    // Anthropic 官方的浏览器直连开关：没有这个头会被 CORS 预检拦下。
+    "anthropic-dangerous-direct-browser-access": "true",
+  };
+}
+
+async function callAnthropic(
+  settings: Settings,
+  user: string,
+  kind: SchemaKind,
+): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(`${ANTHROPIC_BASE}/messages`, {
+      method: "POST",
+      headers: anthropicHeaders(settings.apiKey),
+      signal: AbortSignal.timeout(300_000),
+      body: JSON.stringify({
+        model: settings.model,
+        max_tokens: 16000,
+        system: PRODUCER_SYSTEM,
+        messages: [
+          { role: "user", content: `${user}\n\n${JSON_SHAPES[kind]}` },
+        ],
+      }),
+    });
+  } catch (e) {
+    throw networkError(e);
+  }
+  if (!res.ok) throw friendlyHttpError(res.status, await readErrorDetail(res));
+  const data = (await res.json()) as {
+    content?: Array<{ type?: string; text?: string }>;
+    stop_reason?: string;
+  };
+  const text = (data.content ?? [])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text ?? "")
+    .join("");
+  if (!text) throw new Error("Claude 没有返回内容，请重试一次。");
+  return parseJsonText(text);
+}
+
 function callModel(
   settings: Settings,
   user: string,
@@ -255,9 +307,9 @@ function callModel(
 ): Promise<unknown> {
   if (!settings.apiKey.trim())
     return Promise.reject(new Error("还没填 API Key，先在上方设置里填好再生成。"));
-  return settings.provider === "gemini"
-    ? callGemini(settings, user, kind)
-    : callOpenAiCompatible(settings, user, kind);
+  if (settings.provider === "gemini") return callGemini(settings, user, kind);
+  if (settings.provider === "anthropic") return callAnthropic(settings, user, kind);
+  return callOpenAiCompatible(settings, user, kind);
 }
 
 /** 测试连接：只验证 Key 与接口可达，不消耗生成额度。 */
@@ -268,6 +320,11 @@ export async function testConnection(settings: Settings): Promise<string> {
     if (settings.provider === "gemini") {
       res = await fetch(`${GEMINI_BASE}/models?pageSize=1`, {
         headers: { "x-goog-api-key": settings.apiKey },
+        signal: AbortSignal.timeout(20_000),
+      });
+    } else if (settings.provider === "anthropic") {
+      res = await fetch(`${ANTHROPIC_BASE}/models?limit=1`, {
+        headers: anthropicHeaders(settings.apiKey),
         signal: AbortSignal.timeout(20_000),
       });
     } else {
