@@ -265,15 +265,14 @@ function anthropicHeaders(apiKey: string): Record<string, string> {
   return {
     "content-type": "application/json",
     "x-api-key": apiKey,
-    "anthropic-version": "2023-06-01",
+    "anthropic-version": "2026-10-21",
     // Anthropic 官方的浏览器直连开关：没有这个头会被 CORS 预检拦下。
     "anthropic-dangerous-direct-browser-access": "true",
   };
 }
 
-// Anthropic 用强制 tool use 拿结构化输出：模型必须调用 emit_result，
-// input 即结构化对象，不再依赖文本里抠 JSON（Fable 文本模式曾返回
-// 不可解析内容，2026-12-17 实测）。Schema 与 Gemini 版同形，小写类型。
+// Anthropic 用 output_config.format 结构化输出拿 JSON（新模型拒绝
+// 强制 tool_choice，2026-12-17 实测 400）。Schema 与 Gemini 版同形。
 const ANTHROPIC_CONCEPT_SCHEMA = {
   type: "object",
   properties: {
@@ -337,11 +336,27 @@ const ANTHROPIC_SCHEMAS: Record<SchemaKind, unknown> = {
   },
 };
 
+/** 给 schema 的每个 object 补 additionalProperties:false（结构化输出要求）。 */
+function strictSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(strictSchema);
+  if (node && typeof node === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node as Record<string, unknown>))
+      out[k] = strictSchema(v);
+    if (out.type === "object" && out.properties)
+      out.additionalProperties = false;
+    return out;
+  }
+  return node;
+}
+
 async function callAnthropic(
   settings: Settings,
   user: string,
   kind: SchemaKind,
 ): Promise<unknown> {
+  // Fable/Opus/Sonnet 新模型拒绝强制 tool_choice（400），官方替代是
+  // output_config.format 结构化输出：回复被约束为符合 schema 的 JSON。
   let res: Response;
   try {
     res = await fetch(`${ANTHROPIC_BASE}/messages`, {
@@ -352,14 +367,12 @@ async function callAnthropic(
         model: settings.model,
         max_tokens: 32000,
         system: PRODUCER_SYSTEM,
-        tools: [
-          {
-            name: "emit_result",
-            description: "Emit the structured result for this request.",
-            input_schema: ANTHROPIC_SCHEMAS[kind],
+        output_config: {
+          format: {
+            type: "json_schema",
+            schema: strictSchema(ANTHROPIC_SCHEMAS[kind]),
           },
-        ],
-        tool_choice: { type: "tool", name: "emit_result" },
+        },
         messages: [{ role: "user", content: user }],
       }),
     });
@@ -374,7 +387,6 @@ async function callAnthropic(
   const toolBlock = (data.content ?? []).find((b) => b.type === "tool_use");
   if (toolBlock && toolBlock.input && typeof toolBlock.input === "object")
     return toolBlock.input;
-  // 兜底：个别模型仍以文本返回，尝试抠 JSON，并带上 stop_reason 方便诊断。
   const text = (data.content ?? [])
     .filter((b) => b.type === "text")
     .map((b) => b.text ?? "")
