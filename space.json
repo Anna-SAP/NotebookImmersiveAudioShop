@@ -1,0 +1,8 @@
+{
+  "description": "一个把 PDF、网站、文档、视频、脱口秀、短文、帖子、会话、剧集、电影等来源转化为 NotebookLM Immersive Audio Overview 节目提示词的单页应用，每条提示词附带 5、10、20、40 分钟时长推荐。",
+  "entry": "client/dist/index.html",
+  "name": "NotebookLM 音频提示词工坊",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "notebooklm-yin-pin-ti-shi-ci-gong-fang"
+}

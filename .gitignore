@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.bun-cache/
+
+# Build output
+client/dist/
+client/dist-cvm/
+server/dist/
+.space-build/
+.space-build-cvm/
+*.tsbuildinfo
+*.tsbuildinfo.client
+*.tsbuildinfo.server
+
+# Runtime data (user data lives in Muse, never in git)
+app.db
+app.db-shm
+app.db-wal
+blobs/
+
+# Audit / harness artifacts
+audits/
+.harness/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
