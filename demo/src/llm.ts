@@ -180,7 +180,6 @@ async function callGemini(
           generationConfig: {
             responseMimeType: "application/json",
             responseSchema: GEMINI_SCHEMAS[kind],
-            temperature: 0.9,
           },
         }),
       },

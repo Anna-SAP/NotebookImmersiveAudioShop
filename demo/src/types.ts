@@ -63,11 +63,11 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   provider: "gemini",
   apiKey: "",
-  model: "gemini-2.5-flash",
+  model: "gemini-4-hydrogen",
   baseUrl: "https://api.openai.com/v1",
 };
 
 export const PROVIDER_DEFAULT_MODEL: Record<Provider, string> = {
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-4-hydrogen",
   openai: "gpt-4o-mini",
 };

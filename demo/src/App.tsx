@@ -610,8 +610,10 @@ function SettingsPanel({
           <datalist id="model-suggestions">
             {settings.provider === "gemini" ? (
               <>
-                <option value="gemini-2.5-flash" />
-                <option value="gemini-2.5-pro" />
+                <option value="gemini-4-hydrogen" />
+                <option value="gemini-4-neon" />
+                <option value="gemini-4-carbon" />
+                <option value="gemini-flash-latest" />
               </>
             ) : (
               <>

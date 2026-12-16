@@ -17,7 +17,10 @@ export function loadSettings(): Settings {
       apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
       model:
         typeof parsed.model === "string" && parsed.model
-          ? parsed.model
+          ? // 旧默认模型已淘汰：存量设置自动迁到最新默认。
+            parsed.model === "gemini-2.5-flash"
+            ? DEFAULT_SETTINGS.model
+            : parsed.model
           : DEFAULT_SETTINGS.model,
       baseUrl:
         typeof parsed.baseUrl === "string" && parsed.baseUrl
