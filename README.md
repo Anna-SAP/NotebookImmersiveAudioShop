@@ -134,3 +134,16 @@ bun run preview      # 预览构建产物
 ## 数据与隐私说明
 
 本仓库只含源码与配置，不含数据库、用户输入、生成历史或任何密钥/令牌。空间版运行时数据（`app.db`）由 Muse 平台管理，不随代码走；demo 版的 API Key 与历史只存在访客自己的浏览器里，构建产物中没有任何 Key。
+
+## 双端同步约定
+
+本工具两个形态、同一套工艺，迭代必须双端同步，不允许只改一边：
+
+- **Muse 原生空间版**（右侧 Preview）：`client/` + `server/src/actions.ts`，生成靠 Muse 运行时。
+- **GitHub Pages demo 版**：`demo/`，生成靠访客自带 Key。
+
+同步规则：
+
+1. 提示词工艺（`PRODUCER_SYSTEM` / `SLOTS` / `conceptIssues` / `sourceBrief`）在 `server/src/actions.ts` 与 `demo/src/producer.ts` 逐字镜像，改一处必须改另一处。
+2. 每次迭代的完整闭环：改代码 → 构建验证 → 推送 main（CI 自动部署 Pages）→ 原生空间重新构建发布 → 两端各验一次。
+3. 只改 demo 专属（BYOK、localStorage、CI）或只改空间专属（运行时、数据库）时，在提交信息里注明单端改动及原因。
