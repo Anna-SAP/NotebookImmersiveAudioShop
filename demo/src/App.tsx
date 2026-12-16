@@ -618,37 +618,52 @@ function SettingsPanel({
           <label className="mt-4 block text-sm font-medium" htmlFor="model-name">
             模型
           </label>
+          {/* 预设模型常显为 chips：datalist 会按已输入文字过滤，
+              输入框已有值时只剩匹配项，看起来像没有其他模型。 */}
+          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="预设模型">
+            {(settings.provider === "gemini"
+              ? [
+                  ["gemini-4-hydrogen", "Hydrogen（快）"],
+                  ["gemini-4-neon", "Neon"],
+                  ["gemini-4-carbon", "Carbon（强）"],
+                  ["gemini-flash-latest", "Flash Latest"],
+                ]
+              : settings.provider === "anthropic"
+                ? [
+                    ["claude-fable-5-2", "Fable 5.2（最强）"],
+                    ["claude-opus-5-5", "Opus 5.5"],
+                    ["claude-sonnet-5-5", "Sonnet 5.5"],
+                  ]
+                : [
+                    ["gpt-4o-mini", "gpt-4o-mini"],
+                    ["gpt-4o", "gpt-4o"],
+                  ]
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={settings.model === value}
+                onClick={() => update({ model: value })}
+                className={`rounded-full border px-3 py-1 text-sm ${
+                  settings.model === value
+                    ? "border-[var(--accent)] bg-[var(--accent)] font-semibold text-[var(--on-accent)]"
+                    : "border-[var(--border)] text-[var(--dim)]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <input
             id="model-name"
             value={settings.model}
             onChange={(e) => update({ model: e.target.value.trim() })}
             autoComplete="off"
             spellCheck={false}
-            list="model-suggestions"
             placeholder={PROVIDER_DEFAULT_MODEL[settings.provider]}
-            className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-base outline-none focus:border-[var(--accent)]"
+            className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-base outline-none focus:border-[var(--accent)]"
           />
-          <datalist id="model-suggestions">
-            {settings.provider === "gemini" ? (
-              <>
-                <option value="gemini-4-hydrogen" />
-                <option value="gemini-4-neon" />
-                <option value="gemini-4-carbon" />
-                <option value="gemini-flash-latest" />
-              </>
-            ) : settings.provider === "anthropic" ? (
-              <>
-                <option value="claude-fable-5-2" />
-                <option value="claude-opus-5-5" />
-                <option value="claude-sonnet-5-5" />
-              </>
-            ) : (
-              <>
-                <option value="gpt-4o-mini" />
-                <option value="gpt-4o" />
-              </>
-            )}
-          </datalist>
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">
             一次生成会并行调用模型 5 次（读法 + 四条构思），质量门不合格时还会重试；请留意你的额度与限流。
           </p>
