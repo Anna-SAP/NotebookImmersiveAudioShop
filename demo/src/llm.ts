@@ -149,6 +149,11 @@ function parseJsonText(text: string): unknown {
   try {
     return JSON.parse(cleaned);
   } catch {
+    try {
+      return JSON.parse(cleaned.replace(/,\s*([}\]])/g, "$1"));
+    } catch {
+      // 继续下面的截取尝试
+    }
     const start = cleaned.indexOf("{");
     const end = cleaned.lastIndexOf("}");
     if (start >= 0 && end > start) {
@@ -264,6 +269,72 @@ function anthropicHeaders(apiKey: string): Record<string, string> {
   };
 }
 
+// Anthropic 用强制 tool use 拿结构化输出：模型必须调用 emit_result，
+// input 即结构化对象，不再依赖文本里抠 JSON（Fable 文本模式曾返回
+// 不可解析内容，2026-12-17 实测）。Schema 与 Gemini 版同形，小写类型。
+const ANTHROPIC_CONCEPT_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string", description: "节目名，中文，有记忆点" },
+    format: { type: "string", description: "形态短名" },
+    durationMin: {
+      type: "integer",
+      description: "推荐时长，只能是 5、10、20、40 之一",
+    },
+    durationReason: { type: "string", description: "为什么是这个时长，一两句中文" },
+    audienceFit: { type: "string", description: "适合谁、在什么场景听，一句话中文" },
+    hook: { type: "string", description: "冷开场钩子一句话中文" },
+    dimensions: {
+      type: "object",
+      properties: {
+        format: { type: "string" },
+        hosts: { type: "string" },
+        voice: { type: "string" },
+        tone: { type: "string" },
+        music: { type: "string" },
+        speed: { type: "string" },
+      },
+      required: ["format", "hosts", "voice", "tone", "music", "speed"],
+    },
+    prompt: {
+      type: "string",
+      description:
+        "可直接粘贴进 NotebookLM Custom Prompt 的完整英文提示词，含冷开场、分章、结尾回扣、六维与准确性护栏",
+    },
+  },
+  required: [
+    "title",
+    "format",
+    "durationMin",
+    "durationReason",
+    "audienceFit",
+    "hook",
+    "dimensions",
+    "prompt",
+  ],
+};
+
+const ANTHROPIC_SCHEMAS: Record<SchemaKind, unknown> = {
+  concept: {
+    type: "object",
+    properties: { concept: ANTHROPIC_CONCEPT_SCHEMA },
+    required: ["concept"],
+  },
+  reading: {
+    type: "object",
+    properties: { reading: { type: "string" } },
+    required: ["reading"],
+  },
+  variant: {
+    type: "object",
+    properties: {
+      reading: { type: "string" },
+      concept: ANTHROPIC_CONCEPT_SCHEMA,
+    },
+    required: ["reading", "concept"],
+  },
+};
+
 async function callAnthropic(
   settings: Settings,
   user: string,
@@ -277,11 +348,17 @@ async function callAnthropic(
       signal: AbortSignal.timeout(300_000),
       body: JSON.stringify({
         model: settings.model,
-        max_tokens: 16000,
+        max_tokens: 32000,
         system: PRODUCER_SYSTEM,
-        messages: [
-          { role: "user", content: `${user}\n\n${JSON_SHAPES[kind]}` },
+        tools: [
+          {
+            name: "emit_result",
+            description: "Emit the structured result for this request.",
+            input_schema: ANTHROPIC_SCHEMAS[kind],
+          },
         ],
+        tool_choice: { type: "tool", name: "emit_result" },
+        messages: [{ role: "user", content: user }],
       }),
     });
   } catch (e) {
@@ -289,15 +366,28 @@ async function callAnthropic(
   }
   if (!res.ok) throw friendlyHttpError(res.status, await readErrorDetail(res));
   const data = (await res.json()) as {
-    content?: Array<{ type?: string; text?: string }>;
+    content?: Array<{ type?: string; text?: string; input?: unknown }>;
     stop_reason?: string;
   };
+  const toolBlock = (data.content ?? []).find((b) => b.type === "tool_use");
+  if (toolBlock && toolBlock.input && typeof toolBlock.input === "object")
+    return toolBlock.input;
+  // 兜底：个别模型仍以文本返回，尝试抠 JSON，并带上 stop_reason 方便诊断。
   const text = (data.content ?? [])
     .filter((b) => b.type === "text")
     .map((b) => b.text ?? "")
     .join("");
-  if (!text) throw new Error("Claude 没有返回内容，请重试一次。");
-  return parseJsonText(text);
+  if (!text)
+    throw new Error(
+      `Claude 没有返回结构化内容（stop_reason: ${data.stop_reason ?? "未知"}），请重试一次。`,
+    );
+  try {
+    return parseJsonText(text);
+  } catch {
+    throw new Error(
+      `Claude 返回内容不可解析（stop_reason: ${data.stop_reason ?? "未知"}，开头：${text.slice(0, 120)}），请重试一次。`,
+    );
+  }
 }
 
 function callModel(
