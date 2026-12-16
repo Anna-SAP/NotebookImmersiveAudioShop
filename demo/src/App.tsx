@@ -25,6 +25,8 @@ import { generateConcepts, refineConcept, testConnection } from "./llm";
 import { loadHistory, loadSettings, saveHistory, saveSettings } from "./store";
 import {
   PROVIDER_DEFAULT_MODEL,
+  currentKey,
+  keyMismatchHint,
   type Concept,
   type Generation,
   type Mode,
@@ -454,7 +456,7 @@ function SettingsPanel({
   settings: Settings;
   onChange: (settings: Settings) => void;
 }) {
-  const [open, setOpen] = useState(!settings.apiKey);
+  const [open, setOpen] = useState(!currentKey(settings));
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -488,12 +490,12 @@ function SettingsPanel({
         <span className="text-base font-semibold">模型接口设置（自带 Key）</span>
         <span
           className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-            settings.apiKey
+            currentKey(settings)
               ? "bg-[var(--teal)] text-white"
               : "border border-[var(--danger)] text-[var(--danger)]"
           }`}
         >
-          {settings.apiKey ? "已填 Key" : "未填 Key，不能生成"}
+          {currentKey(settings) ? "已填 Key" : "未填 Key，不能生成"}
         </span>
         <ChevronDown
           size={16}
@@ -541,8 +543,15 @@ function SettingsPanel({
             <input
               id="api-key"
               type={showKey ? "text" : "password"}
-              value={settings.apiKey}
-              onChange={(e) => update({ apiKey: e.target.value.trim() })}
+              value={currentKey(settings)}
+              onChange={(e) =>
+                update({
+                  apiKeys: {
+                    ...settings.apiKeys,
+                    [settings.provider]: e.target.value.trim(),
+                  },
+                })
+              }
               autoComplete="off"
               spellCheck={false}
               placeholder={
@@ -578,6 +587,11 @@ function SettingsPanel({
             </p>
           )}
 
+          {keyMismatchHint(settings) && (
+            <p className="mt-1.5 text-xs leading-relaxed text-red-600">
+              {keyMismatchHint(settings)}
+            </p>
+          )}
           {settings.provider === "anthropic" && (
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">
               注意：Claude Pro / Max 订阅不含 API 额度，不能直接当 Key 用。需去{" "}
@@ -671,7 +685,7 @@ function SettingsPanel({
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={testing || !settings.apiKey}
+              disabled={testing || !currentKey(settings)}
               onClick={async () => {
                 setTesting(true);
                 setStatus(null);
@@ -692,10 +706,14 @@ function SettingsPanel({
               {testing && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
               {testing ? "测试中…" : "测试连接"}
             </button>
-            {settings.apiKey && (
+            {currentKey(settings) && (
               <button
                 type="button"
-                onClick={() => update({ apiKey: "" })}
+                onClick={() =>
+                  update({
+                    apiKeys: { ...settings.apiKeys, [settings.provider]: "" },
+                  })
+                }
                 className="rounded-full border border-[var(--border)] px-4 py-2 text-sm text-[var(--danger)]"
               >
                 清除 Key
@@ -821,7 +839,7 @@ export function App() {
   };
 
   const submit = async () => {
-    if (!settings.apiKey.trim()) {
+    if (!currentKey(settings).trim()) {
       setFormError("先在上方「模型接口设置」里填你的 API Key，填好就能生成。");
       settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
@@ -1094,7 +1112,7 @@ export function App() {
           <p className="mt-2 text-center text-xs text-[var(--dim)]">
             {generating
               ? "四条完整构思需要约 1–2 分钟，别关页面。"
-              : settings.apiKey
+              : currentKey(settings)
                 ? "每条附 5 / 10 / 20 / 40 分钟时长推荐，形态各不相同。"
                 : "先填好上方 API Key 才能生成；没有 Key 时不会假装生成。"}
           </p>

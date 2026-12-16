@@ -23,13 +23,15 @@ import {
   sourceBrief,
 } from "./producer";
 import { nextId } from "./store";
-import type {
-  Basis,
-  Concept,
-  ConceptDraft,
-  Generation,
-  Mode,
-  Settings,
+import {
+  currentKey,
+  keyMismatchHint,
+  type Basis,
+  type Concept,
+  type ConceptDraft,
+  type Generation,
+  type Mode,
+  type Settings,
 } from "./types";
 
 const DURATIONS = [5, 10, 20, 40] as const;
@@ -180,7 +182,7 @@ async function callGemini(
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-goog-api-key": settings.apiKey,
+          "x-goog-api-key": currentKey(settings),
         },
         signal: AbortSignal.timeout(300_000),
         body: JSON.stringify({
@@ -226,7 +228,7 @@ async function callOpenAiCompatible(
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${settings.apiKey}`,
+        authorization: `Bearer ${currentKey(settings)}`,
       },
       signal: AbortSignal.timeout(300_000),
       body: JSON.stringify({
@@ -344,7 +346,7 @@ async function callAnthropic(
   try {
     res = await fetch(`${ANTHROPIC_BASE}/messages`, {
       method: "POST",
-      headers: anthropicHeaders(settings.apiKey),
+      headers: anthropicHeaders(currentKey(settings)),
       signal: AbortSignal.timeout(300_000),
       body: JSON.stringify({
         model: settings.model,
@@ -395,8 +397,10 @@ function callModel(
   user: string,
   kind: SchemaKind,
 ): Promise<unknown> {
-  if (!settings.apiKey.trim())
+  if (!currentKey(settings).trim())
     return Promise.reject(new Error("还没填 API Key，先在上方设置里填好再生成。"));
+  const mismatch = keyMismatchHint(settings);
+  if (mismatch) return Promise.reject(new Error(mismatch));
   if (settings.provider === "gemini") return callGemini(settings, user, kind);
   if (settings.provider === "anthropic") return callAnthropic(settings, user, kind);
   return callOpenAiCompatible(settings, user, kind);
@@ -404,22 +408,24 @@ function callModel(
 
 /** 测试连接：只验证 Key 与接口可达，不消耗生成额度。 */
 export async function testConnection(settings: Settings): Promise<string> {
-  if (!settings.apiKey.trim()) throw new Error("先填 API Key 再测试。");
+  if (!currentKey(settings).trim()) throw new Error("先填 API Key 再测试。");
+  const mismatch = keyMismatchHint(settings);
+  if (mismatch) throw new Error(mismatch);
   let res: Response;
   try {
     if (settings.provider === "gemini") {
       res = await fetch(`${GEMINI_BASE}/models?pageSize=1`, {
-        headers: { "x-goog-api-key": settings.apiKey },
+        headers: { "x-goog-api-key": currentKey(settings) },
         signal: AbortSignal.timeout(20_000),
       });
     } else if (settings.provider === "anthropic") {
       res = await fetch(`${ANTHROPIC_BASE}/models?limit=1`, {
-        headers: anthropicHeaders(settings.apiKey),
+        headers: anthropicHeaders(currentKey(settings)),
         signal: AbortSignal.timeout(20_000),
       });
     } else {
       res = await fetch(`${settings.baseUrl.replace(/\/+$/, "")}/models`, {
-        headers: { authorization: `Bearer ${settings.apiKey}` },
+        headers: { authorization: `Bearer ${currentKey(settings)}` },
         signal: AbortSignal.timeout(20_000),
       });
     }

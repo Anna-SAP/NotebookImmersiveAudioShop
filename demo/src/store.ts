@@ -11,10 +11,27 @@ export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<Settings>;
+    const parsed = JSON.parse(raw) as Partial<Settings> & {
+      apiKey?: unknown;
+    };
+    const provider =
+      parsed.provider === "openai" || parsed.provider === "anthropic"
+        ? parsed.provider
+        : "gemini";
+    const apiKeys = { ...DEFAULT_SETTINGS.apiKeys };
+    if (parsed.apiKeys && typeof parsed.apiKeys === "object") {
+      for (const k of ["gemini", "anthropic", "openai"] as const) {
+        const v = parsed.apiKeys[k];
+        if (typeof v === "string") apiKeys[k] = v;
+      }
+    } else if (typeof parsed.apiKey === "string" && parsed.apiKey) {
+      // 旧版单 Key 迁移：按前缀归位，避免 Claude Key 被发给 Gemini。
+      if (parsed.apiKey.startsWith("sk-ant-")) apiKeys.anthropic = parsed.apiKey;
+      else apiKeys[provider] = parsed.apiKey;
+    }
     return {
-      provider: parsed.provider === "openai" ? "openai" : "gemini",
-      apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
+      provider,
+      apiKeys,
       model:
         typeof parsed.model === "string" && parsed.model
           ? // 旧默认模型已淘汰：存量设置自动迁到最新默认。

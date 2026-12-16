@@ -53,8 +53,8 @@ export type Provider = "gemini" | "anthropic" | "openai";
 
 export interface Settings {
   provider: Provider;
-  /** 用户自己的 API Key。只存本机 localStorage，只发往所选接口。 */
-  apiKey: string;
+  /** 各接口各自的 API Key（切换接口不串 Key）。只存本机 localStorage。 */
+  apiKeys: Record<Provider, string>;
   model: string;
   /** OpenAI 兼容接口的 base URL（Gemini 时忽略）。 */
   baseUrl: string;
@@ -62,7 +62,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   provider: "gemini",
-  apiKey: "",
+  apiKeys: { gemini: "", anthropic: "", openai: "" },
   model: "gemini-4-hydrogen",
   baseUrl: "https://api.openai.com/v1",
 };
@@ -72,3 +72,21 @@ export const PROVIDER_DEFAULT_MODEL: Record<Provider, string> = {
   anthropic: "claude-fable-5-2",
   openai: "gpt-4o-mini",
 };
+
+/** 当前所选接口的 Key。 */
+export function currentKey(settings: Settings): string {
+  return settings.apiKeys[settings.provider] ?? "";
+}
+
+/** Key 前缀与接口明显不匹配时的提示（防把 Claude Key 发给 Gemini 之类）。 */
+export function keyMismatchHint(settings: Settings): string | null {
+  const key = currentKey(settings).trim();
+  if (!key) return null;
+  if (settings.provider !== "anthropic" && key.startsWith("sk-ant-"))
+    return "这把 Key 看起来是 Anthropic 的（sk-ant- 开头），但当前选的不是 Claude 接口。请切换到「Claude（Anthropic 官方）」，或换上当前接口的 Key。";
+  if (settings.provider === "anthropic" && !key.startsWith("sk-ant-"))
+    return "Claude 接口的 Key 应以 sk-ant- 开头，当前这把不像 Anthropic Key，请检查是否填错接口。";
+  if (settings.provider === "gemini" && key.startsWith("sk-"))
+    return "这把 Key 看起来不是 Gemini 的（Gemini Key 通常以 AIza 开头），请检查是否填错接口。";
+  return null;
+}
