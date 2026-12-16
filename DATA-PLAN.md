@@ -33,3 +33,13 @@
 - **Tried**: 固定 2 条构思
   **Why rejected**: 用户要「多种」且不同时长不同形态方便对比挑选；定为 4 条，变体微调再单独生成 1 条。
 - **Imagery**: 无图片槽——这是制作工具，视觉靠波形刻度与排版，不需要照片或生成图。
+
+## 2026-12-17 追加：GitHub Pages 网页 demo + CI
+- 用户要求：主分支每次合并后 CI 自动构建并生成 page，任何人打开网页 demo 即可使用。仓库 Anna-SAP/NotebookImmersiveAudioShop，在线地址 https://anna-sap.github.io/NotebookImmersiveAudioShop/（parent handoff 给定）。
+- 约束：空间版生成依赖 ctx.inference/ctx.db、根 package.json 有 file:/opt/hatch 与 file:/home/hatch 本地依赖，GitHub Pages 纯静态跑不了后端、CI 装不上。解法：新增 demo/ 独立 Vite 工程（公开依赖、相对路径 base "./"），空间代码不动。
+- BYOK：用户自带 API Key，只存浏览器 localStorage、只直连所选接口，绝不进仓库/构建产物。Gemini 走官方 https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent（x-goog-api-key 头 + responseSchema）；另支持 OpenAI 兼容 chat/completions（Bearer + json_object + 客户端校验，接口需支持 CORS，UI 明说）。无 Key 时明确引导、不假装生成。设置面板含「获取 Key」链接 https://aistudio.google.com/apikey（2026-12-17 browser.search 结果正文提及 aistudio.google.com/apikey 为 AI Studio API Keys 页）。
+- 模板镜像：demo/src/producer.ts 的 SLOTS/PRODUCER_SYSTEM/conceptIssues/sourceBrief 由脚本从 server/src/actions.ts 逐字抽取（后修正 sourceBrief 截断并复验），改提示词须两边同步（README 已注明）。
+- 历史/收藏 demo 版用 localStorage（最多 30 组，配额不足时丢最旧）；URL 抓正文浏览器端受 CORS 限制，失败降级为标题/简介并在结果区如实标注、提示改粘贴文本。
+- CI：.github/workflows/deploy-pages.yml，push main + workflow_dispatch；permissions contents:read/pages:write/id-token:write；concurrency group pages 不取消进行中部署；oven-sh/setup-bun + bun install --frozen-lockfile + bun run build（tsc 类型检查 + vite build）；configure-pages（enablement: true）→ upload-pages-artifact（demo/dist）→ deploy-pages。构建失败不发布。
+- 本地干净验证（2026-12-17）：demo 拷至 /tmp 全新安装公开依赖，bun run build 通过（dist/index.html 0.78kB、JS 251.78kB/gzip 81.12kB、CSS 13.82kB，资源为 ./assets 相对路径）；模拟 Pages 子路径 /NotebookImmersiveAudioShop/ 静态服务，页面与 JS/CSS 均 200；产物无 Key 形字符串；--frozen-lockfile 复演通过，demo/bun.lock 已回填仓库供 CI 冻结安装。
+- demo 与空间版差异：生成引擎（BYOK vs ctx.inference）、存储（localStorage vs SQLite）、链接抓取（浏览器 CORS 受限 vs 服务端）、多 Key 设置面板；界面、提示词模板、质量门、四槽位、时长逻辑一致。

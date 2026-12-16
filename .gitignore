@@ -6,13 +6,14 @@ node_modules/
 client/dist/
 client/dist-cvm/
 server/dist/
+demo/dist/
 .space-build/
 .space-build-cvm/
 *.tsbuildinfo
 *.tsbuildinfo.client
 *.tsbuildinfo.server
 
-# Runtime data (user data lives in Muse, never in git)
+# Runtime data (user data lives in Muse / the visitor's browser, never in git)
 app.db
 app.db-shm
 app.db-wal
