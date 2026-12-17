@@ -1,1 +1,28 @@
-{"dependencies":{"lucide-react":"^0.469.0","react":"19.2.5","react-dom":"19.2.5"},"description":"NotebookLM 音频提示词工坊的静态网页 demo（BYOK：用户自带 API Key，浏览器直连模型接口）。由 GitHub Actions 构建并发布到 GitHub Pages。","devDependencies":{"@tailwindcss/vite":"^4.1.13","@types/react":"19.2.14","@types/react-dom":"19.2.3","@vitejs/plugin-react":"^4.3.4","tailwindcss":"^4.1.13","typescript":"^5.6.3","vite":"^6.0.0"},"name":"notebook-immersive-audio-shop-demo","private":true,"scripts":{"build":"tsc --noEmit && vite build","dev":"vite","preview":"vite preview","typecheck":"tsc --noEmit"},"type":"module","version":"1.0.0"}
+{
+  "dependencies": {
+    "lucide-react": "^0.469.0",
+    "pdfjs-dist": "^6.5.438",
+    "react": "19.2.5",
+    "react-dom": "19.2.5"
+  },
+  "description": "NotebookLM 音频提示词工坊的静态网页 demo（BYOK：用户自带 API Key，浏览器直连模型接口）。由 GitHub Actions 构建并发布到 GitHub Pages。",
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.13",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.1.13",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.0"
+  },
+  "name": "notebook-immersive-audio-shop-demo",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

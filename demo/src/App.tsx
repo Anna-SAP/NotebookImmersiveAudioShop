@@ -22,6 +22,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { generateConcepts, refineConcept, testConnection } from "./llm";
+import { extractPdfText } from "./pdf";
 import { loadHistory, loadSettings, saveHistory, saveSettings } from "./store";
 import {
   PROVIDER_DEFAULT_MODEL,
@@ -749,6 +750,8 @@ export function App() {
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [fileNote, setFileNote] = useState("");
   const [genLine, setGenLine] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -827,6 +830,33 @@ export function App() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    const isPdf =
+      file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (isPdf) {
+      if (file.size > 50_000_000) {
+        setFormError("PDF 太大了（50MB 以内），请压缩或拆分后再上传。");
+        return;
+      }
+      setExtracting(true);
+      setFormError("");
+      try {
+        const { text, pages, truncated } = await extractPdfText(file);
+        setMode("text");
+        setBody(text);
+        setSourceType("PDF/论文/教材");
+        if (!title) setTitle(file.name.replace(/\.[^.]+$/, ""));
+        setFileNote(
+          `已在浏览器本地提取《${file.name}》共 ${pages} 页、约 ${text.length} 字${truncated ? "（超长，已截取前 3 万字）" : ""}，文件没有上传到任何服务器。`,
+        );
+      } catch (err) {
+        setFormError(
+          err instanceof Error ? err.message : "PDF 解析失败，请换一份试试。",
+        );
+      } finally {
+        setExtracting(false);
+      }
+      return;
+    }
     if (file.size > 2_000_000) {
       setFormError("文件太大了，请节选关键部分粘贴进来（2MB 以内）。");
       return;
@@ -835,6 +865,7 @@ export function App() {
     setMode("text");
     setBody(text.slice(0, 30000));
     if (!title) setTitle(file.name.replace(/\.[^.]+$/, ""));
+    setFileNote(`已载入《${file.name}》。`);
     setFormError("");
   };
 
@@ -887,7 +918,7 @@ export function App() {
   const modeTabs: Array<[Mode, string, string]> = [
     ["text", "粘贴文本", "文章、帖子、会话、字幕…"],
     ["url", "贴链接", "尝试抓取正文（受 CORS 限制）"],
-    ["description", "标题+简介", "PDF、剧集、电影等"],
+    ["description", "标题+简介", "剧集、电影，或没读到正文时"],
   ];
 
   return (
@@ -994,26 +1025,32 @@ export function App() {
               className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3 text-base leading-relaxed outline-none focus:border-[var(--accent)]"
             />
           )}
-          {mode === "text" && (
-            <div className="mt-2 flex items-center gap-3">
+          {mode !== "url" && (
+            <div className="mt-2 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-1.5 text-sm"
               >
                 <FileUp size={15} aria-hidden="true" />
-                上传文本文件
+                {extracting ? "正在提取 PDF 文字…" : "上传 PDF / 文本文件"}
               </button>
-              <span className="text-xs text-[var(--dim)]">txt / md / srt / vtt 等纯文本，PDF 请用「标题+简介」</span>
+              <span className="text-xs text-[var(--dim)]">
+                PDF 在浏览器本地提取文字（不上传服务器）；也支持 txt / md / srt / vtt
+              </span>
               <input
                 ref={fileRef}
                 type="file"
-                accept=".txt,.md,.markdown,.srt,.vtt,.csv,.json,text/plain"
+                accept=".pdf,application/pdf,.txt,.md,.markdown,.srt,.vtt,.csv,.json,text/plain"
                 className="hidden"
-                aria-label="选择文本文件"
+                aria-label="选择 PDF 或文本文件"
                 onChange={onFile}
               />
             </div>
+          )}
+
+          {fileNote && (
+            <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{fileNote}</p>
           )}
 
           <p className="mt-5 text-sm font-medium">来源类型</p>
