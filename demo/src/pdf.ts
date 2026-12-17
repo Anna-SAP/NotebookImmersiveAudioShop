@@ -43,24 +43,24 @@ function smartSample(pageTexts: string[]): string {
     budget -= slice.length + label.length + 2;
   };
 
-  // ① 开头 3 页（标题/摘要/引言），预算 8000
+  // ① 开头 3 页（标题/摘要/引言），预算 6000
   take(
     "【开头页】",
     pageTexts.slice(0, 3).map((t, i) => `【第 ${i + 1} 页】${t}`).join("\n\n"),
-    8000,
+    6000,
   );
-  // ② 全部图注/表注，预算 9000
+  // ② 全部图注/表注，预算 13000（图注是图的信息底线，优先）
   const captions = extractCaptions(pageTexts);
   if (captions.length)
-    take("【全部图注/表注】", captions.join("\n\n"), 9000);
-  // ③ 结尾 3 页（结论/讨论），预算 6000
+    take("【全部图注/表注】", captions.join("\n\n"), 13000);
+  // ③ 结尾 3 页（结论/讨论），预算 5000
   take(
     "【结尾页】",
     pageTexts
       .slice(-3)
       .map((t, i) => `【第 ${n - 2 + i} 页】${t}`)
       .join("\n\n"),
-    6000,
+    5000,
   );
   // ④ 中段均匀抽页填满剩余预算
   if (budget > 1000 && n > 6) {
