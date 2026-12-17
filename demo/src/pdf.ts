@@ -15,18 +15,40 @@ export interface PdfExtract {
 
 const MAX_CHARS = 30000;
 
-function extractCaptions(pageTexts: string[]): string[] {
-  const captions: string[] = [];
-  const re =
-    /(?:Figure|Fig\.|Table|图|表)\s*\d+[^\n]{0,1200}?(?=(?:Figure|Fig\.|Table|图|表)\s*\d+\s*[|:.：]|$)/g;
+function extractCaptions(pageTexts: string[], budget: number): string[] {
+  // 只认图注式开头：Figure 15 | … / Table 1. … / 图 1：… / 图 1 标题…
+  // 正文引用（Figure 15a)、(Figure 15;、Figure 15 shows…）不算图注。
+  // 旧版正则用惰性匹配找下一条图注，超过 1200 字的长图注整条匹配失败
+  // 被丢弃，数到的反而是正文引用片段——67 页论文的 Figure 15 图注
+  // （约 1700 字）就这样丢了。现按图注开头定位、取到本页末尾。
+  const startRe =
+    /(?:Figure|Fig\.|Table|图|表)\s*\d+(?:\.\d+)?\s*(?:[|:.：]\s*|(?=[A-Z\u4e00-\u9fff]))(?=[A-Z\u4e00-\u9fff])/g;
+  const found = new Map<string, string>();
   pageTexts.forEach((t, i) => {
-    for (const m of t.matchAll(re)) {
-      const cap = m[0].trim();
-      // 只保留像图注的长句，过滤正文里的 "Figure 3 shows..." 短引用。
-      if (cap.length >= 80) captions.push(`【第 ${i + 1} 页图注】${cap}`);
-    }
+    const starts = [...t.matchAll(startRe)];
+    starts.forEach((m, k) => {
+      const from = m.index ?? 0;
+      const to = starts[k + 1]?.index ?? t.length;
+      const cap = t.slice(from, Math.min(to, from + 2000)).trim();
+      const label = cap
+        .match(/^(?:Figure|Fig\.|Table|图|表)\s*\d+(?:\.\d+)?/)?.[0]
+        .replace(/\s+/g, " ");
+      if (!label || cap.length < 40) return;
+      // 同一图注在目录/附录重复出现时，只留最长的一条。
+      const prev = found.get(label);
+      if (!prev || cap.length > prev.length)
+        found.set(label, `【第 ${i + 1} 页图注】${cap}`);
+    });
   });
-  return captions;
+  const captions = [...found.values()];
+  const total = captions.join("\n\n").length;
+  if (total <= budget) return captions;
+  // 图注总长超预算时按条数均分截断：每条图注的标题与开头都进节选，
+  // 而不是排在后面的图注（如 Figure 15）被整条切掉。
+  const perCaption = Math.max(200, Math.floor(budget / captions.length) - 2);
+  return captions.map((c) =>
+    c.length > perCaption ? `${c.slice(0, perCaption - 1)}…` : c,
+  );
 }
 
 function smartSample(pageTexts: string[]): string {
@@ -49,8 +71,8 @@ function smartSample(pageTexts: string[]): string {
     pageTexts.slice(0, 3).map((t, i) => `【第 ${i + 1} 页】${t}`).join("\n\n"),
     4000,
   );
-  // ② 全部图注/表注，预算 18000（图注是图的信息底线，优先；实测 67 页论文图注共约 1.6 万字）
-  const captions = extractCaptions(pageTexts);
+  // ② 全部图注/表注，预算 18000（图注是图的信息底线，优先）
+  const captions = extractCaptions(pageTexts, 18000);
   if (captions.length)
     take("【全部图注/表注】", captions.join("\n\n"), 18000);
   // ③ 结尾 3 页（结论/讨论），预算 4000
