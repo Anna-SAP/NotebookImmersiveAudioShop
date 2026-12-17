@@ -10,15 +10,18 @@
 //   json_object 模式 + 形状说明，客户端再做字段校验。
 // Key 只从 localStorage 读、只发往用户所选接口，不进仓库、不进构建产物。
 //
-// 生成流程与空间版 server/src/actions.ts 对齐：制作人读法 + 四槽位并行，
-// 每条过 conceptIssues 质量门，不合格带缺项重试一次。
+// 生成流程与空间版 server/src/actions.ts 对齐：先单路蒸馏出制作简报+读法，
+// 再分两批生成四槽位（每路重试），每条过 conceptIssues 质量门，
+// 不合格带缺项修复一次，修复失败保留原稿。
 
 import {
   CONCEPT_JSON_SHAPE,
+  DISTILL_JSON_SHAPE,
+  DISTILL_SYSTEM,
   PRODUCER_SYSTEM,
-  READING_JSON_SHAPE,
   SLOTS,
   VARIANT_JSON_SHAPE,
+  compressSource,
   conceptIssues,
   sourceBrief,
 } from "./producer";
@@ -37,11 +40,11 @@ import {
 const DURATIONS = [5, 10, 20, 40] as const;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
-type SchemaKind = "concept" | "reading" | "variant";
+type SchemaKind = "concept" | "distill" | "variant";
 
 const JSON_SHAPES: Record<SchemaKind, string> = {
   concept: CONCEPT_JSON_SHAPE,
-  reading: READING_JSON_SHAPE,
+  distill: DISTILL_JSON_SHAPE,
   variant: VARIANT_JSON_SHAPE,
 };
 
@@ -95,10 +98,20 @@ const GEMINI_SCHEMAS: Record<SchemaKind, unknown> = {
     properties: { concept: GEMINI_CONCEPT_SCHEMA },
     required: ["concept"],
   },
-  reading: {
+  distill: {
     type: "OBJECT",
-    properties: { reading: { type: "STRING" } },
-    required: ["reading"],
+    properties: {
+      reading: {
+        type: "STRING",
+        description: "制作人读法，中文严格 3-5 句、120-250 字，不要写成摘要",
+      },
+      digest: {
+        type: "STRING",
+        description:
+          "制作简报，中文 1800-3200 字：核心张力、关键数字与出处、人物立场、图注发现、场景原话、争议与证据强弱、章节候选",
+      },
+    },
+    required: ["reading", "digest"],
   },
   variant: {
     type: "OBJECT",
@@ -173,6 +186,7 @@ async function callGemini(
   settings: Settings,
   user: string,
   kind: SchemaKind,
+  system: string = PRODUCER_SYSTEM,
 ): Promise<unknown> {
   let res: Response;
   try {
@@ -186,7 +200,7 @@ async function callGemini(
         },
         signal: AbortSignal.timeout(300_000),
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: PRODUCER_SYSTEM }] },
+          systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: "user", parts: [{ text: user }] }],
           generationConfig: {
             responseMimeType: "application/json",
@@ -220,6 +234,7 @@ async function callOpenAiCompatible(
   user: string,
   kind: SchemaKind,
   useJsonMode = true,
+  system: string = PRODUCER_SYSTEM,
 ): Promise<unknown> {
   const base = settings.baseUrl.replace(/\/+$/, "");
   let res: Response;
@@ -236,7 +251,7 @@ async function callOpenAiCompatible(
         temperature: 0.9,
         ...(useJsonMode ? { response_format: { type: "json_object" } } : {}),
         messages: [
-          { role: "system", content: PRODUCER_SYSTEM },
+          { role: "system", content: system },
           { role: "user", content: `${user}\n\n${JSON_SHAPES[kind]}` },
         ],
       }),
@@ -248,7 +263,7 @@ async function callOpenAiCompatible(
     const detail = await readErrorDetail(res);
     // 个别兼容接口不支持 response_format：去掉后重试一次。
     if (useJsonMode && res.status === 400 && /response_format|json_object/i.test(detail))
-      return callOpenAiCompatible(settings, user, kind, false);
+      return callOpenAiCompatible(settings, user, kind, false, system);
     throw friendlyHttpError(res.status, detail);
   }
   const data = (await res.json()) as {
@@ -321,10 +336,20 @@ const ANTHROPIC_SCHEMAS: Record<SchemaKind, unknown> = {
     properties: { concept: ANTHROPIC_CONCEPT_SCHEMA },
     required: ["concept"],
   },
-  reading: {
+  distill: {
     type: "object",
-    properties: { reading: { type: "string" } },
-    required: ["reading"],
+    properties: {
+      reading: {
+        type: "string",
+        description: "制作人读法，中文严格 3-5 句、120-250 字，不要写成摘要",
+      },
+      digest: {
+        type: "string",
+        description:
+          "制作简报，中文 1800-3200 字：核心张力、关键数字与出处、人物立场、图注发现、场景原话、争议与证据强弱、章节候选",
+      },
+    },
+    required: ["reading", "digest"],
   },
   variant: {
     type: "object",
@@ -354,6 +379,7 @@ async function callAnthropic(
   settings: Settings,
   user: string,
   kind: SchemaKind,
+  system: string = PRODUCER_SYSTEM,
 ): Promise<unknown> {
   // Fable/Opus/Sonnet 新模型拒绝强制 tool_choice（400），官方替代是
   // output_config.format 结构化输出：回复被约束为符合 schema 的 JSON。
@@ -366,7 +392,7 @@ async function callAnthropic(
       body: JSON.stringify({
         model: settings.model,
         max_tokens: 32000,
-        system: PRODUCER_SYSTEM,
+        system,
         output_config: {
           format: {
             type: "json_schema",
@@ -408,14 +434,36 @@ function callModel(
   settings: Settings,
   user: string,
   kind: SchemaKind,
+  system: string = PRODUCER_SYSTEM,
 ): Promise<unknown> {
   if (!currentKey(settings).trim())
     return Promise.reject(new Error("还没填 API Key，先在上方设置里填好再生成。"));
   const mismatch = keyMismatchHint(settings);
   if (mismatch) return Promise.reject(new Error(mismatch));
-  if (settings.provider === "gemini") return callGemini(settings, user, kind);
-  if (settings.provider === "anthropic") return callAnthropic(settings, user, kind);
-  return callOpenAiCompatible(settings, user, kind);
+  if (settings.provider === "gemini") return callGemini(settings, user, kind, system);
+  if (settings.provider === "anthropic")
+    return callAnthropic(settings, user, kind, system);
+  return callOpenAiCompatible(settings, user, kind, true, system);
+}
+
+async function withRetry<T>(
+  attempts: number,
+  fn: (attempt: number) => Promise<T>,
+): Promise<T> {
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (e) {
+      lastError = e;
+      // Key/模型名这类配置错误重试也没用，直接抛。
+      if (e instanceof Error && /API Key|找不到这个模型|还没填|请切换|填错接口/.test(e.message))
+        throw e;
+      if (attempt < attempts)
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 /** 测试连接：只验证 Key 与接口可达，不消耗生成额度。 */
@@ -494,9 +542,11 @@ function conceptOf(raw: unknown): ConceptDraft {
   return coerceConcept(obj.concept ?? obj);
 }
 
-function readingOf(raw: unknown): string {
+function distillOf(raw: unknown): { reading: string; digest: string } {
   const obj = (raw ?? {}) as Record<string, unknown>;
-  return asString(obj.reading);
+  const digest = asString(obj.digest);
+  if (!digest) throw new Error("模型没有返回制作简报，请重试一次。");
+  return { reading: asString(obj.reading).slice(0, 600), digest };
 }
 
 // ---- URL 抓取（浏览器端，受 CORS 限制，失败如实降级） ----
@@ -586,39 +636,95 @@ export async function generateConcepts(
         : args.body.slice(0, 40).replace(/\s+/g, " ");
   }
 
+  // 阶段一：单路蒸馏（按段压缩到 24k，重试时降到 14k）出简报+读法；
+  // 阶段二只拿简报写四条构思，不再每路携带 16k 原文。
+  const distilled = distillOf(
+    await withRetry(2, (attempt) =>
+      callModel(
+        settings,
+        `${sourceBrief({
+          title,
+          sourceType: args.sourceType,
+          audience: args.audience,
+          language: args.language,
+          body: compressSource(bodyForModel, attempt === 2 ? 14000 : 24000),
+          basis,
+        })}\n\n四条构思的分工是：首选（甜点位时长）、短版（换形态的精华版）、深度版（重人物与核查）、冒险版（最适合分享或系列第一集）。请先写制作人读法（不要写死具体分钟数，时长以每条卡片为准），再写制作简报。`,
+        "distill",
+        DISTILL_SYSTEM,
+      ),
+    ),
+  );
   const brief = sourceBrief({
     title,
     sourceType: args.sourceType,
     audience: args.audience,
     language: args.language,
-    body: bodyForModel.slice(0, 16000),
+    body: `【制作简报（已从来源蒸馏，NotebookLM 里有来源全文；构思只依据简报里的事实，数字与专名照简报写，不要编造简报之外的细节）】\n${distilled.digest.slice(0, 6000)}`,
     basis,
   });
 
-  const [readingRaw, ...slotRaws] = await Promise.all([
-    callModel(
-      settings,
-      `${brief}\n\n四条构思的分工是：首选（甜点位时长）、短版（换形态的精华版）、深度版（重人物与核查）、冒险版（最适合分享或系列第一集）。请写你的制作人读法；不要在读法里写死具体分钟数，时长以每条卡片为准。`,
-      "reading",
-    ),
-    ...SLOTS.map((slot) =>
-      callModel(settings, `${brief}\n\n${slot}\n只写这一条构思。`, "concept"),
-    ),
-  ]);
+  const settled: Array<ConceptDraft | null> = [null, null, null, null];
+  const avoidNote = () => {
+    const taken = settled.filter((c): c is ConceptDraft => c != null);
+    if (taken.length === 0) return "";
+    return `\n\n【避重复】已经生成的构思是：${taken
+      .map((c) => `《${c.title}》（${c.format}，${c.durationMin} 分钟，钩子：${c.hook}）`)
+      .join("；")}。你的形态、冷开场事件与时长尽量与它们拉开，不要用同一个开场事件。`;
+  };
+  const slotConcept = (i: number, attempts: number) =>
+    withRetry(attempts, async () =>
+      conceptOf(
+        await callModel(
+          settings,
+          `${brief}\n\n${SLOTS[i]}${avoidNote()}\n只写这一条构思。`,
+          "concept",
+        ),
+      ),
+    );
+  for (const batch of [[0, 1], [2, 3]] as const) {
+    const outcomes = await Promise.allSettled(batch.map((i) => slotConcept(i, 2)));
+    outcomes.forEach((outcome, k) => {
+      const i = batch[k] ?? 0;
+      if (outcome.status === "fulfilled") settled[i] = outcome.value;
+    });
+  }
+  for (let i = 0; i < settled.length; i++) {
+    if (settled[i]) continue;
+    try {
+      settled[i] = await slotConcept(i, 1);
+    } catch {
+      // 单条最终失败不拖垮整组，下面在读法里如实说明。
+    }
+  }
+  const rawDrafts = settled.filter((c): c is ConceptDraft => c != null);
+  if (rawDrafts.length < 2)
+    throw new Error(
+      "生成构思失败，模型服务可能正忙或超时。你的输入都还在，请稍等片刻再点一次生成；若反复失败，可以把来源内容缩短一些，或改用「标题+简介」模式。",
+    );
 
-  const drafts = await Promise.all(
-    slotRaws.map(async (raw, i) => {
-      const concept = conceptOf(raw);
-      const issues = conceptIssues(concept);
-      if (issues.length === 0) return concept;
-      const repaired = await callModel(
-        settings,
-        `${brief}\n\n${SLOTS[i]}\n\n你上一版这条构思有这些问题，请修好后重新给出完整的一条：\n${issues.join("\n")}\n\n上一版提示词：\n${concept.prompt}`,
-        "concept",
+  const drafts: ConceptDraft[] = [];
+  for (const draft of rawDrafts) {
+    const issues = conceptIssues(draft);
+    if (issues.length === 0) {
+      drafts.push(draft);
+      continue;
+    }
+    try {
+      const repaired = await withRetry(2, async () =>
+        conceptOf(
+          await callModel(
+            settings,
+            `${brief}\n\n你上一版这条构思有这些问题，请修好后重新给出完整的一条：\n${issues.join("\n")}\n\n上一版提示词：\n${draft.prompt}`,
+            "concept",
+          ),
+        ),
       );
-      return conceptOf(repaired);
-    }),
-  );
+      drafts.push(repaired);
+    } catch {
+      drafts.push(draft);
+    }
+  }
 
   return {
     id: nextId(),
@@ -629,7 +735,10 @@ export async function generateConcepts(
     sourceInput: args.body.slice(0, 30000),
     sourceUrl,
     basis,
-    reading: readingOf(readingRaw),
+    reading:
+      drafts.length < 4
+        ? `${distilled.reading}（有 ${4 - drafts.length} 条构思这次没生成出来，已先给出其余 ${drafts.length} 条；可以用「微调变体」补，或重新生成。）`
+        : distilled.reading,
     createdAt: new Date().toISOString(),
     concepts: drafts.map((d) => toConcept(d, null, null)),
   };
@@ -647,27 +756,42 @@ export async function refineConcept(
     sourceType: generation.sourceType,
     audience: generation.audience,
     language: generation.language,
-    body: generation.sourceInput.slice(0, 12000),
+    body: compressSource(generation.sourceInput, 10000),
     basis: generation.basis,
   });
   const durationNote = targetDuration
     ? `\n目标时长：${targetDuration} 分钟（按这个时长重构章节密度，不要只是把原稿拉长或压缩）。`
     : "";
 
-  let raw = await callModel(
-    settings,
-    `${brief}\n\n\n节目名：《${parent.title}》\n形态：${parent.format}\n时长：${parent.durationMin} 分钟\n现有提示词：\n${parent.prompt}\n\n\n${instruction}${durationNote}\n\n请在现有构思基础上迭代出一条变体：保留它成立的核心（张力、好钩子、好结构），只按要求改变该变的部分，并把连带受影响的六维一起调整到位。不要推倒重来，也不要只换形容词。`,
-    "variant",
-  );
+  let raw: unknown;
+  try {
+    raw = await withRetry(2, () =>
+      callModel(
+        settings,
+        `${brief}\n\n\n节目名：《${parent.title}》\n形态：${parent.format}\n时长：${parent.durationMin} 分钟\n现有提示词：\n${parent.prompt}\n\n\n${instruction}${durationNote}\n\n请在现有构思基础上迭代出一条变体：保留它成立的核心（张力、好钩子、好结构），只按要求改变该变的部分，并把连带受影响的六维一起调整到位。不要推倒重来，也不要只换形容词。`,
+        "variant",
+      ),
+    );
+  } catch (e) {
+    if (e instanceof Error && /API Key|找不到这个模型|还没填|请切换|填错接口/.test(e.message))
+      throw e;
+    throw new Error("生成变体失败，模型服务可能正忙或超时。你的微调要求都还在，请稍等片刻再试一次。");
+  }
   let concept = conceptOf(raw);
   const issues = conceptIssues(concept);
   if (issues.length > 0) {
-    raw = await callModel(
-      settings,
-      `${brief}\n\n${instruction}${durationNote}\n\n你上一版变体有这些问题，请修好后重新给出：\n${issues.join("\n")}\n\n上一版提示词：\n${concept.prompt}`,
-      "variant",
-    );
-    concept = conceptOf(raw);
+    try {
+      raw = await withRetry(2, () =>
+        callModel(
+          settings,
+          `${brief}\n\n${instruction}${durationNote}\n\n你上一版变体有这些问题，请修好后重新给出：\n${issues.join("\n")}\n\n上一版提示词：\n${concept.prompt}`,
+          "variant",
+        ),
+      );
+      concept = conceptOf(raw);
+    } catch {
+      // 修复失败保留原变体，不整体报错。
+    }
   }
   if (targetDuration) concept.durationMin = targetDuration;
   return toConcept(concept, parent.id, instruction);

@@ -112,7 +112,55 @@ args.body,
 ].join("\n");
 }
 
-export { SLOTS, PRODUCER_SYSTEM, conceptIssues };
+const DISTILL_SYSTEM = `你是一位音频节目制作人的研究助理。你的任务是把一份来源材料蒸馏成紧凑、准确、可直接用于节目构思的制作简报。你不写节目提示词，只做提炼：保住核心张力、关键数字及其出处、人物与立场、图注发现、具体场景和不确定性，砍掉铺陈与重复。严格遵守字数要求，宁可精炼不要注水。只基于来源，不虚构任何事实、数字、引言或人物。`;
+
+// 服务端/浏览器端来源压缩：智能抽样的长 PDF 是【开头页】+【全部图注/表注】
+// +【结尾页】+【中段抽页】，plain slice 只会留开头+图注、丢掉结论；
+// 按段分配预算。无标记文本保留头/中/尾。与 server/src/actions.ts 同逻辑。
+export function compressSource(body: string, cap: number): string {
+if (body.length <= cap) return body;
+const markers = ["【智能抽样说明】", "【开头页】", "【全部图注/表注】", "【结尾页】", "【中段抽页】"];
+const weights: Record<string, number> = {
+"【智能抽样说明】": 0.02,
+"【开头页】": 0.22,
+"【全部图注/表注】": 0.42,
+"【结尾页】": 0.2,
+"【中段抽页】": 0.14,
+};
+const positions = markers
+.map((m) => ({ m, at: body.indexOf(m) }))
+.filter((p) => p.at >= 0)
+.sort((a, b) => a.at - b.at);
+if (positions.length >= 2) {
+const sections = positions.map((p, i) => ({
+label: p.m,
+text: body.slice(p.at + p.m.length, positions[i + 1]?.at ?? body.length).trim(),
+}));
+const totalWeight = sections.reduce((s, x) => s + (weights[x.label] ?? 0.1), 0);
+return sections
+.map((x) => {
+const budget = Math.max(300, Math.floor((cap * (weights[x.label] ?? 0.1)) / totalWeight));
+const text = x.text.length > budget ? `${x.text.slice(0, budget)}…` : x.text;
+return `${x.label}\n${text}`;
+})
+.join("\n\n")
+.slice(0, cap);
+}
+const head = Math.floor(cap * 0.5);
+const mid = Math.floor(cap * 0.2);
+const tail = cap - head - mid - 40;
+const midStart = Math.floor(body.length / 2 - mid / 2);
+return [
+"【节选：开头】",
+body.slice(0, head),
+"【节选：中段】",
+body.slice(midStart, midStart + mid),
+"【节选：结尾】",
+body.slice(body.length - tail),
+].join("\n");
+}
+
+export { SLOTS, PRODUCER_SYSTEM, DISTILL_SYSTEM, conceptIssues };
 
 // OpenAI 兼容接口没有 Gemini 的 responseSchema 时，用这段形状说明约束输出，
 // 客户端再做字段校验与时长吸附（见 llm.ts 的 coerceConcept）。
@@ -137,11 +185,14 @@ export const CONCEPT_JSON_SHAPE = `输出一个 JSON 对象（不要代码围栏
   }
 }`;
 
-export const READING_JSON_SHAPE = `输出一个 JSON 对象（不要代码围栏、不要解释文字），字段如下：
-{ "reading": "你对这个来源的读法，中文 3-5 句：核心张力是什么、最值得做成声音的是什么、四条构思如何分工。不要复述目录。" }`;
+export const DISTILL_JSON_SHAPE = `输出一个 JSON 对象（不要代码围栏、不要解释文字），字段如下：
+{
+  "reading": "制作人读法，中文严格 3-5 句、120-250 字：核心张力、最值得做成声音的是什么、四条构思如何分工。不要复述目录，不要写成摘要，超长即不合格。",
+  "digest": "制作简报，中文 1800-3200 字，带小标题分段：核心张力与结论；关键事实与数字（标注出处，如页码/图注编号）；人物、机构与立场；图注/表注关键发现（逐条点名 Figure/Table 编号）；具体场景与可引用原话；争议与证据强弱；章节候选。只写来源里有的，不虚构。"
+}`;
 
 export const VARIANT_JSON_SHAPE = `输出一个 JSON 对象（不要代码围栏、不要解释文字），字段如下：
 {
-  "reading": "这次变体改了什么、为什么，中文两三句",
+  "reading": "这次变体改了什么、为什么，中文严格两三句、150 字以内",
   "concept": { 与构思相同的全部字段：title / format / durationMin（5|10|20|40）/ durationReason / audienceFit / hook / dimensions{format,hosts,voice,tone,music,speed} / prompt }
 }`;
