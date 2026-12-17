@@ -840,13 +840,13 @@ export function App() {
       setExtracting(true);
       setFormError("");
       try {
-        const { text, pages, truncated } = await extractPdfText(file);
+        const { text, pages, sampled } = await extractPdfText(file);
         setMode("text");
         setBody(text);
         setSourceType("PDF/论文/教材");
         if (!title) setTitle(file.name.replace(/\.[^.]+$/, ""));
         setFileNote(
-          `已在浏览器本地提取《${file.name}》共 ${pages} 页、约 ${text.length} 字${truncated ? "（超长，已截取前 3 万字）" : ""}，文件没有上传到任何服务器。`,
+          `已在浏览器本地提取《${file.name}》共 ${pages} 页${sampled ? "，原文超长已智能抽样（开头+全部图注+结尾+中段抽页，约 " + text.length + " 字）" : "、约 " + text.length + " 字"}，文件没有上传到任何服务器。`,
         );
       } catch (err) {
         setFormError(
