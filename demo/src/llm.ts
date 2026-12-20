@@ -23,6 +23,7 @@ import {
   VARIANT_JSON_SHAPE,
   compressSource,
   conceptIssues,
+  ensureDurationEnforcement,
   sourceBrief,
 } from "./producer";
 import { nextId } from "./store";
@@ -712,21 +713,21 @@ export async function generateConcepts(
     bodyForModel.length > 6000 || /论文|报告|教材|杂志/.test(args.sourceType);
   const durationNote = (i: number) =>
     isComplexLong && i === 2
-      ? "\n\n【硬性时长要求】本来源是复杂长来源，这条深度版 durationMin 必须是 30 或 40（优先 30 分钟细讲，足够长能分章复盘才 40），提示词按细讲档真扩容：30 分钟最多 5 章、40 分钟最多 6 章，每章场景/机制/证据/反方四段展开、每章标注约略分钟数、写明用满全长。不许给 20 分钟。"
+      ? "\n\n【硬性时长要求】本来源是复杂长来源，这条深度版 durationMin 必须是 30 或 40（优先 30 分钟细讲，足够长能分章复盘才 40），提示词按细讲档真扩容：30 分钟最多 5 章、40 分钟最多 6 章，每章场景/机制/证据/反方四段展开、每章标注约略分钟数与口播字数、各章分钟合计正好等于目标并写合计式、LENGTH AND PACING 段写明总口播字数下限（30 分钟约 7,800 字、40 分钟约 10,400 字）与 do not finish early 及超前填法、结尾前全长复盘。不许给 20 分钟。"
       : isComplexLong && i === 0
-        ? "\n\n本来源是复杂长来源，首选可直接取 30 分钟细讲（机制与证据都展开），不必压回 20 分钟；取 30 时提示词按细讲档真扩容（最多 5 章、每章四段展开、标注约略分钟数）。"
+        ? "\n\n本来源是复杂长来源，首选可直接取 30 分钟细讲（机制与证据都展开），不必压回 20 分钟；取 30 时提示词按细讲档真扩容（最多 5 章、每章四段展开、标注约略分钟数与口播字数、分钟合计=30 并写合计式、总口播约 7,800 字下限、do not finish early、结尾前全长复盘）。"
         : "";
   const slotConcept = (i: number, attempts: number) =>
     withRetry(
       attempts,
       async () =>
-        conceptOf(
+        ensureDurationEnforcement(conceptOf(
           await callModel(
             settings,
             `${brief}\n\n${SLOTS[i]}${avoidNote()}${durationNote(i)}\n只写这一条构思。`,
             "concept",
           ),
-        ),
+        )),
       () =>
         onProgress?.({
           step: i + 1,
@@ -787,7 +788,7 @@ export async function refineConcept(
     basis: generation.basis,
   });
   const durationNote = targetDuration
-    ? `\n目标时长：${targetDuration} 分钟（按这个时长重构章节密度，不要只是把原稿拉长或压缩，更不许只改开头分钟数。${targetDuration >= 30? "这是细讲档：真扩容——30 分钟最多 5 章、40 分钟最多 6 章，每章场景/机制/证据/反方四段展开，图注/表格逐项讲、补方法细节与局限，每章标注约略分钟数并写明用满全长、不提前收尾；提示词篇幅随之增长（30 分钟约 3000-4200 字符、40 分钟约 3600-5000）。禁止靠放慢语速、重复、寒暄凑时长。": ""}）`
+    ? `\n目标时长：${targetDuration} 分钟（总口播字数下限约 ${targetDuration * 260} 字，中文 260 字/分钟；各章分钟分配合计正好等于 ${targetDuration} 并写合计式；LENGTH AND PACING 段写明 do not finish early 与超前填法——进度超前用证据细节与反方讨论填满而非提前收尾；结尾前做一次全长复盘。按这个时长重构章节密度，不要只是把原稿拉长或压缩，更不许只改开头分钟数。${targetDuration >= 30? "这是细讲档：真扩容——30 分钟最多 5 章、40 分钟最多 6 章，每章场景/机制/证据/反方四段展开，图注/表格逐项讲、补方法细节与局限，每章标注约略分钟数与口播字数；提示词篇幅随之增长（30 分钟约 3300-4600 字符、40 分钟约 4000-5400）。禁止靠放慢语速、重复、寒暄凑时长。": ""}）`
     : "";
 
   let raw: unknown;
@@ -824,5 +825,6 @@ export async function refineConcept(
     }
   }
   if (targetDuration) concept.durationMin = targetDuration;
+  concept = ensureDurationEnforcement(concept);
   return toConcept(concept, parent.id, instruction);
 }

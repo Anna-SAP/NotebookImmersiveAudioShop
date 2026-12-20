@@ -20,8 +20,9 @@ const PRODUCER_SYSTEM = `你是一位顶尖的音频节目制作人，专为 Goo
 
 
 - 冷开场钩子：不要寒暄、不要先报节目名。从一个具体场景、数字反差或悬念中途切入，45 秒内立住核心冲突，让听众知道这期节目在争什么。
-- 分章结构：给出带标题的章节，章数按时长封顶——5 分钟最多 2 章、10 分钟最多 3 章、20 分钟最多 4 章、30 分钟最多 5 章、40 分钟最多 6 章。20 分钟及以下每章一个可听见的场景、一个冲突、一个关键事实或人物；30/40 分钟是细讲档，每章必须四段展开：①具体场景（谁、在哪、发生了什么）②机制拆解（一步步讲清它怎么运作，术语首次出现给解释和例子）③证据（关键数字、图注/表注发现或例证，标注出处）④反方与回应（质疑、局限、未解问题，以及证据能回答到哪一步）。30/40 分钟每章标注约略分钟数（如 Chapter 2 (about 6 minutes)），各章合计约等于目标时长，并在提示词里写明用满全长、不提前收尾（use the full length; do not wrap up early）。章节之间有音乐短句和一句话复盘，复盘后留一个悬念钩子衔接下一章。细节预算按时长缩放：每章关键数字 5/10 分钟最多 2 个、20 分钟最多 3 个、30/40 分钟最多 4 个；全程关键数字约 5 分钟≤4 个、10 分钟≤7 个、20 分钟≤12 个、30 分钟≤16 个、40 分钟≤20 个，分散到各章、不要堆在一处。宁可砍掉次要细节也要保住场景与冲突，不要把来源写成事实清单。至少保留一个有人物温度的情感场景。长时长靠内容扩容（加章、拆机制、逐项讲图注/表格、补方法细节与局限），禁止靠放慢语速、重复、寒暄凑时长。
-- 结尾回扣：回到开场的冲突，给出有证据的结论，再留一个开放问题或一份可执行清单；有一句能被转发引用的金句。
+- 分章结构：给出带标题的章节，章数按时长封顶——5 分钟最多 2 章、10 分钟最多 3 章、20 分钟最多 4 章、30 分钟最多 5 章、40 分钟最多 6 章。20 分钟及以下每章一个可听见的场景、一个冲突、一个关键事实或人物；30/40 分钟是细讲档，每章必须四段展开：①具体场景（谁、在哪、发生了什么）②机制拆解（一步步讲清它怎么运作，术语首次出现给解释和例子）③证据（关键数字、图注/表注发现或例证，标注出处）④反方与回应（质疑、局限、未解问题，以及证据能回答到哪一步）。每一档（不只 30/40）每章标题都标注约略分钟数与约略口播字数（如 Chapter 2 — 标题 (about 6 minutes, ~1,560 characters)），冷开场计入第 1 章、结尾复盘计入最后一章，各章分钟数合计必须正好等于目标时长，并在 CHAPTERS 段末写一行合计式（如 Chapter timings: 5+6+6+6+7 = 30 minutes.）。章节之间有音乐短句和一句话复盘，复盘后留一个悬念钩子衔接下一章。细节预算按时长缩放：每章关键数字 5/10 分钟最多 2 个、20 分钟最多 3 个、30/40 分钟最多 4 个；全程关键数字约 5 分钟≤4 个、10 分钟≤7 个、20 分钟≤12 个、30 分钟≤16 个、40 分钟≤20 个，分散到各章、不要堆在一处。宁可砍掉次要细节也要保住场景与冲突，不要把来源写成事实清单。至少保留一个有人物温度的情感场景。长时长靠内容扩容（加章、拆机制、逐项讲图注/表格、补方法细节与局限），禁止靠放慢语速、重复、寒暄凑时长。
+- 结尾回扣与全长复盘：结尾前（计入最后一章、约占全长一成）做一次全长复盘——逐章回收每章的关键证据与结论、反方质疑回答到哪一步，再回到开场的冲突给出有证据的结论，留一个开放问题或一份可执行清单；有一句能被转发引用的金句。复盘不是一句话带过，要把全程的证据链重新走一遍。
+- 时长执行力（实测教训：30 分钟档曾只生成 19-24 分钟，NotebookLM 天然偏短）：每条提示词必须单设 LENGTH AND PACING 段，把时长写成可执行的口播量，而不是只写分钟数。①总口播字数目标：中文约 260 字/分钟——5 分钟约 1,300 字、10 分钟约 2,600 字、20 分钟约 5,200 字、30 分钟约 7,800 字、40 分钟约 10,400 字（英文节目约 150 words/分钟，5/10/20/30/40 分钟约 750/1,500/3,000/4,500/6,000 words）；写明这是下限（at least about N spoken Chinese characters，音乐与停顿不计），开头一句也带上这个数字。②各章分钟分配合计正好等于目标时长（合计式见分章结构），每章字数约等于分钟数×260。③原样写明 Do not finish early; if you are running ahead of a chapter's allocation, fill it with evidence details and counter-arguments instead of moving on early——即进度超前或某章提前讲完时，用证据细节（图注/表格逐项、方法细节、具体例证）与反方讨论（质疑、局限、回应）把该章填满再进入下一章，绝不提前收尾；禁止靠放慢语速、重复、寒暄、拉长音乐凑时长。④结尾前全长复盘（见上）本身就是最后一段时长，不许砍掉或压缩成一句。
 
 
 - FORMAT：按来源类型选形态——纪录片、调查报道、高管简报、访谈、圆桌、语言课、新闻简报、广播剧、影评对谈、脱口秀式对谈、法庭式辩论、书信朗读、城市漫游等，形态可以发明，但必须服务于这个来源的张力。
@@ -45,23 +46,74 @@ const PRODUCER_SYSTEM = `你是一位顶尖的音频节目制作人，专为 Goo
 
 5 = 单一观点、短帖、预告式精华或 A/B 试听版；10 = 一篇文章、一集剧、一个主题；20 = 杂志、电影、一般深度学习材料（甜点位）；30 = 复杂论文、长报告、多层机制的细讲档——方法、证据（图注/表格逐项）、反方与局限都展开讲透，这是复杂长来源的主力时长，不要因为怕长而压回 20；40 = 仅限能分章复盘的长材料或系列全集，选 40 必须在时长理由里提示注水风险并在提示词里强制分章复盘。复杂长来源（论文/报告/长 PDF/长教材）四条中至少一条 30 分钟以上，深度版优先 30 或 40，首选可为 20 或 30 按复杂度定。同一来源的四条构思要有不同时长与不同节目形态，方便对比挑选；来源很短时不要硬凑 30/40，宁可 5/5/10/20 这样分布但形态拉开。
 
-提示词排版：英文提示词必须分段并带大写小标题（COLD OPEN / CHAPTERS / HOSTS AND CONFLICT / VOICE AND TONE / MUSIC AND SOUND / SPEED / ACCURACY），段与段之间空行，禁止整段挤成一坨。篇幅与时长匹配：5 分钟约 1200-1800 字符、10 分钟约 1600-2400、20 分钟约 2200-3200、30 分钟约 3000-4200、40 分钟约 3600-5000；长时长提示词必须明显更长更具体（每章场景/机制/证据/反方都写实），只改开头分钟数不算扩容。具体但不堆砌。
+提示词排版：英文提示词必须分段并带大写小标题（COLD OPEN / CHAPTERS / LENGTH AND PACING / HOSTS AND CONFLICT / VOICE AND TONE / MUSIC AND SOUND / SPEED / ACCURACY），段与段之间空行，禁止整段挤成一坨。篇幅与时长匹配：5 分钟约 1300-1900 字符、10 分钟约 1700-2600、20 分钟约 2400-3400、30 分钟约 3300-4600、40 分钟约 4000-5400；长时长提示词必须明显更长更具体（每章场景/机制/证据/反方都写实），只改开头分钟数不算扩容。具体但不堆砌。
 
 
 第 1 条是首选：最贴合来源、最值得先生成，时长按复杂度取 20 或 30 分钟（复杂长来源直接 30 分钟细讲）。第 2 条短版；第 3 条深度版优先 30/40 分钟细讲；各条换形态、换冲突角度、换听众场景，与首选真正不同，不是换皮。第 4 条是冒险版：更戏剧化、更适合分享转发，或拆成系列的第一集——但护栏一条不少。
 
 
 - 用英文写指令（NotebookLM 执行更稳），节目语言按用户要求写明（如 in Simplified Chinese）。
-- 开头一句点明：时长、形态、节目语言、只基于来源。
-- 用小节标题组织：COLD OPEN / CHAPTERS（或 STRUCTURE）/ HOSTS AND CONFLICT / VOICE AND TONE / MUSIC AND SOUND / SPEED / ACCURACY，内容具体到这个来源的场景、人物、数字与冲突，禁止泛泛而谈。
+- 开头一句点明：时长、形态、节目语言、只基于来源，并带总口播字数目标（如 a 30-minute … in Simplified Chinese, at least about 7,800 spoken Chinese characters in total, based only on the provided source）。
+- 用小节标题组织：COLD OPEN / CHAPTERS（或 STRUCTURE）/ LENGTH AND PACING / HOSTS AND CONFLICT / VOICE AND TONE / MUSIC AND SOUND / SPEED / ACCURACY，内容具体到这个来源的场景、人物、数字与冲突，禁止泛泛而谈。
 - 具体胜过形容词：写清开场第一句争什么、每章的场景在哪、谁反驳谁、音乐在哪个点退场。
-- 篇幅：按时长缩放——5 分钟约 1200-1800 个英文字符、10 分钟约 1600-2400、20 分钟约 2200-3200、30 分钟约 3000-4200、40 分钟约 3600-5000，密度优先，不注水、不重复护栏。
+- 篇幅：按时长缩放——5 分钟约 1300-1900 个英文字符、10 分钟约 1700-2600、20 分钟约 2400-3400、30 分钟约 3300-4600、40 分钟约 4000-5400，密度优先，不注水、不重复护栏。
 - 如果你只拿到了来源的标题或简介、没读到正文：构思照样要具体，但提示词里要要求节目从来源中选取最有张力的具体场景与事实来执行上述结构，并严禁虚构来源没有的细节；不要编造你不知道的情节、数字或人物。
 
 
 节目名、钩子、时长理由、适合谁、六维摘要用中文，写得像制作人给朋友的推荐语，诚实、有判断，不说空话。`;
 
 // Quality gate: a prompt that misses the craft rules gets one repair pass.
+// 时长执行力是硬门（实测 30 分钟档只出 19:35 / 24:12）：总口播字数目标、
+// 章节分钟合计、do not finish early、超前填法、结尾全长复盘缺一不可；
+// ensureDurationEnforcement 在生成后确定性兜底补齐，无修复调用也保证每条都带。
+function durationIssues(c: { durationMin: number; prompt: string }): string[] {
+const p = c.prompt.toLowerCase().replace(/(\d),(?=\d)/g, "$1");
+const issues: string[] = [];
+const charTarget = c.durationMin * 260;
+const wordTarget = c.durationMin * 150;
+const nearTarget = (values: number[], target: number) =>
+values.some((v) => v >= target * 0.85 && v <= target * 1.2);
+const charValues = [...p.matchAll(/(\d{3,6})\s*(?:spoken\s+)?(?:chinese\s+)?(?:characters|chars)\b/g)].map((m) => Number(m[1]));
+const wordValues = [...p.matchAll(/(\d{3,6})\s*(?:spoken\s+)?words\b/g)].map((m) => Number(m[1]));
+if (!nearTarget(charValues, charTarget) && !nearTarget(wordValues, wordTarget))
+issues.push(`缺总口播字数目标：${c.durationMin} 分钟中文约 ${charTarget} 字（260 字/分钟，英文约 ${wordTarget} words），须写明 at least about ${charTarget} spoken Chinese characters`);
+const sums = [...p.matchAll(/(\d+(?:\s*\+\s*\d+)+)\s*=\s*(\d+)\s*(?:minutes|min)\b/g)];
+const sumOk = sums.some((m) => {
+const parts = (m[1] ?? "").split("+").map((s) => Number(s.trim()));
+return parts.reduce((a, b) => a + b, 0) === c.durationMin && Number(m[2]) === c.durationMin;
+});
+if (!sumOk)
+issues.push(`缺章节分钟合计式：各章分钟数合计须正好等于 ${c.durationMin}，并写一行如 Chapter timings: … = ${c.durationMin} minutes.`);
+if (!/(do not finish early|do not wrap up early|never finish early)/.test(p))
+issues.push("缺 do not finish early（不提前收尾）指令");
+if (!/(running ahead|ahead of (the )?schedule|ahead of (a|the) chapter|covered early|material runs out)/.test(p) || !/(counter|objection|evidence)/.test(p))
+issues.push("缺超前填法：进度超前时用证据细节与反方讨论填满该章，而非提前收尾");
+if (!/(final recap|full-length recap|closing recap|recap the whole)/.test(p))
+issues.push("缺结尾前全长复盘（final recap）段");
+return issues;
+}
+
+// 确定性兜底：模型没写全时长执行项时，追加一段绑定式 LENGTH AND PACING，
+// 字数目标与章节分钟分配按 durationMin 现算，合计正好等于目标时长。
+function ensureDurationEnforcement<T extends { durationMin: number; prompt: string }>(c: T): T {
+if (durationIssues(c).length === 0) return c;
+const d = c.durationMin;
+const chapterNums = new Set([...c.prompt.matchAll(/\bchapter\s*(\d)\b/gi)].map((m) => Number(m[1])));
+const fallbackChapters = d <= 5 ? 2 : d <= 10 ? 3 : d <= 20 ? 4 : d <= 30 ? 5 : 6;
+const k = chapterNums.size >= 2 ? Math.min(chapterNums.size, fallbackChapters) : fallbackChapters;
+const base = Math.floor(d / k);
+const alloc = Array.from({ length: k }, (_, i) => base + (i >= k - (d - base * k) ? 1 : 0));
+const recapMin = Math.max(1, Math.round(d / 10));
+const block = [
+"LENGTH AND PACING (binding — this section overrides any conflicting timing above)",
+`This is a ${d}-minute programme. Aim for at least about ${(d * 260).toLocaleString("en-US")} spoken Chinese characters in total (roughly 260 characters per minute; if the programme language is English, at least about ${(d * 150).toLocaleString("en-US")} spoken words, roughly 150 words per minute). Music, pauses and sound effects do not count toward this total. NotebookLM tends to finish short, so treat this as a floor, not a ceiling.`,
+`Chapter timings: ${alloc.join("+")} = ${d} minutes. ${alloc.map((m, i) => `Chapter ${i + 1} about ${m} minutes (~${(m * 260).toLocaleString("en-US")} characters)`).join(", ")}. The cold open counts inside Chapter 1 and the closing recap inside the final chapter, so the chapters add up to the full programme with nothing left over.`,
+"Do not finish early. If you are running ahead of a chapter's allocation, or the material for a chapter is covered early, fill the remaining time in that chapter with evidence details from the source (figure and table findings one by one, method details, concrete examples) and with counter-arguments — objections, limitations and how far the evidence answers them — instead of moving on early or wrapping up. Never pad with slower speech, repetition, small talk or longer music.",
+`Before the ending, inside the final chapter's allocation, spend about ${recapMin} minutes on a final recap of the whole programme: walk back through each chapter's key evidence and conclusion, state how far the counter-arguments were answered, return to the opening conflict with an evidence-based verdict, and close with one open question or an actionable checklist and a quotable final line. Do not compress this recap into a single sentence.`,
+].join("\n\n");
+return { ...c, prompt: `${c.prompt.trim()}\n\n${block}` };
+}
+
 function conceptIssues(c: ConceptDraft): string[] {
 const p = c.prompt.toLowerCase();
 const issues: string[] = [];
@@ -80,13 +132,18 @@ const minPrompt = c.durationMin >= 40? 2400: c.durationMin >= 30? 2000: c.durati
 if (c.prompt.length < minPrompt) issues.push(`提示词太短（${c.prompt.length} 字符），${c.durationMin} 分钟至少约 ${minPrompt} 字符才够具体`);
 if (!c.prompt.includes("\n\n")) issues.push("提示词没有分段空行，挤成一坨");
 const chapterCap = c.durationMin <= 5? 2: c.durationMin <= 10? 3: c.durationMin <= 20? 4: c.durationMin <= 30? 5: 6;
-const chapterMarks = (c.prompt.match(/\bch(?:apter)?\s*\d/gi) ?? []).length;
+const chapterMarks = new Set([...c.prompt.matchAll(/\bch(?:apter)?\s*(\d)/gi)].map((m) => Number(m[1]))).size;
 if (chapterMarks > chapterCap) issues.push(`章节数 ${chapterMarks} 超过 ${c.durationMin} 分钟上限 ${chapterCap}`);
-const numberTokens = (c.prompt.match(/\d[\d,.]*%?/g) ?? []).length;
+// 数字密度只数事实数字：时长执行项（分钟/字数/合计式）不算堆砌。
+const factualText = p
+.replace(/\d+(?:\s*\+\s*\d+)+\s*=\s*\d+\s*(?:minutes|min)\b/g, " ")
+.replace(/\d[\d,]*\s*(?:spoken\s+)?(?:chinese\s+)?(?:characters|chars|words|minutes|min)\b/g, " ")
+.replace(/\b(?:260|150)\s*(?:characters|chars|words)?\s*(?:per|\/)\s*minute\b/g, " ");
+const numberTokens = (factualText.match(/\d[\d,.]*%?/g) ?? []).length;
 if (numberTokens > c.durationMin * 2.2) issues.push(`数字太密（${numberTokens} 个），砍次要细节保场景`);
-if (c.durationMin >= 30 &&!/(about \d+ minutes|full length|do not wrap up)/.test(p)) issues.push("30/40 分钟缺每章分钟分配或用满全长指令");
 if (c.durationMin >= 30 &&!/(mechanism|how it works|step by step)/.test(p)) issues.push("30/40 分钟缺机制拆解");
 if (c.durationMin >= 30 &&!/(counter|objection|limitation|skeptic|critic)/.test(p)) issues.push("30/40 分钟缺反方/局限段");
+issues.push(...durationIssues(c));
 return issues;
 }
 
@@ -164,7 +221,7 @@ body.slice(body.length - tail),
 ].join("\n");
 }
 
-export { SLOTS, PRODUCER_SYSTEM, DISTILL_SYSTEM, conceptIssues };
+export { SLOTS, PRODUCER_SYSTEM, DISTILL_SYSTEM, conceptIssues, ensureDurationEnforcement };
 
 // OpenAI 兼容接口没有 Gemini 的 responseSchema 时，用这段形状说明约束输出，
 // 客户端再做字段校验与时长吸附（见 llm.ts 的 coerceConcept）。
@@ -185,7 +242,7 @@ export const CONCEPT_JSON_SHAPE = `输出一个 JSON 对象（不要代码围栏
       "music": "音乐与声景设计一句话",
       "speed": "语速与停顿一句话"
     },
-    "prompt": "可直接粘贴进 NotebookLM Custom Prompt 的完整英文提示词，含冷开场、分章、结尾回扣、六维与准确性护栏"
+    "prompt": "可直接粘贴进 NotebookLM Custom Prompt 的完整英文提示词，含冷开场、分章、LENGTH AND PACING（总口播字数下限、各章分钟合计式、do not finish early、结尾全长复盘）、结尾回扣、六维与准确性护栏"
   }
 }`;
 

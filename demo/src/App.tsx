@@ -378,6 +378,12 @@ function ConceptCard({
         <span className="font-medium text-[var(--text)]">适合谁：</span>
         {concept.audienceFit}
       </p>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+        <span className="font-medium text-[var(--text)]">时长提醒：</span>
+        NotebookLM 里 Length 须选 {concept.durationMin} min
+        与这条对齐；实测实际时长常短于目标（30 分钟档曾只出 19–24
+        分钟），提示词已写明总口播字数、各章分钟合计与不提前收尾来拉满，仍偏短就用微调变体扩一档再生成。
+      </p>
 
       <dl className="mt-4 grid grid-cols-1 gap-x-5 gap-y-2 border-t border-[var(--border)] pt-3 min-[480px]:grid-cols-2">
         {dims.map(([label, value]) => (
@@ -434,7 +440,7 @@ function ConceptCard({
           </p>
           <p className="mt-3 border-t border-[var(--border)] pt-2 text-xs text-[var(--dim)]">
             在 NotebookLM 里选 Immersive → Custom，把上面整段粘进 Custom Prompt，Length 选{" "}
-            {concept.durationMin} min。
+            {concept.durationMin} min。实际时长常短于目标，Length 选低一档会更短，别选错档。
           </p>
         </div>
       )}
@@ -1554,7 +1560,7 @@ export function App() {
         <footer className="mt-12 border-t border-[var(--border)] pt-4 text-sm leading-relaxed text-[var(--dim)]">
           <p>
             用法：NotebookLM 里选 Immersive → Custom，粘贴提示词，Length 按卡片推荐选。先用 5
-            分钟试听声音与音乐，满意再放大到推荐时长；复杂论文选 30 分钟细讲版（机制/证据/反方都展开），40 分钟只给能分章复盘的长材料。只改提示词开头的分钟数没用——长版靠加章和细节扩容，工坊已按细讲档写好。
+            分钟试听声音与音乐，满意再放大到推荐时长；复杂论文选 30 分钟细讲版（机制/证据/反方都展开），40 分钟只给能分章复盘的长材料。只改提示词开头的分钟数没用——长版靠加章和细节扩容，工坊已按细讲档写好。注意 NotebookLM 实际时长常短于目标档位（30 分钟档实测出过 19–24 分钟），Length 务必与卡片档位对齐。
           </p>
           <p className="mt-2">
             网页 demo 说明：纯静态页面，生成用你自己的 API Key 直连模型接口；历史与收藏只存在这台设备的浏览器里，换设备或清缓存会消失。
