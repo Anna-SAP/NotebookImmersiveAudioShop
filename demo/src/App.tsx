@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
+  AlertCircle,
   AudioLines,
   Check,
   ChevronDown,
@@ -59,15 +60,6 @@ const REFINE_PRESETS = [
   "更克制更专业：减少戏剧化、加强证据",
  "扩到 30 分钟细讲：加章，机制/证据/反方逐项展开",
 ];
-const GENERATING_LINES = [
-  "在读你的来源，蒸馏核心张力与关键数字…",
-  "简报好了，在设计冷开场：45 秒内立住冲突…",
-  "在铸角：谁叙事、谁质疑、谁守证据…",
-  "在排音乐：标点不当墙纸，关键数字前退场…",
-  "在核对护栏：不虚构、不冒充、数字标出处…",
-  "四条构思快好了，正在拉开形态与时长…",
-];
-
 const BASIS_LABEL: Record<Generation["basis"], string> = {
   text: "基于你粘贴的全文构思",
   fetched: "已抓取链接正文构思",
@@ -110,6 +102,201 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** 生成过程步进器：每一步的名称、意义、状态与耗时都摆在明面上，
+ * 等待不再是黑盒。原生版与 demo 版共用同一套文案与呈现。 */
+type StepStatus = "waiting" | "running" | "retrying" | "done" | "failed";
+
+interface StepState {
+  status: StepStatus;
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+const waitingStep = (): StepState => ({ status: "waiting", startedAt: null, endedAt: null });
+
+interface StepMeta {
+  name: string;
+  meaning: string;
+  failedLabel: string;
+}
+
+const STEP_META: StepMeta[] = [
+  {
+    name: "蒸馏制作简报",
+    meaning: "读你的来源，抓核心张力、关键数字与图注证据，压成一份简报；后面四条构思都以它为准，这一步决定构思贴不贴来源。",
+    failedLabel: "失败，输入还在，可重新生成",
+  },
+  {
+    name: "首选版",
+    meaning: "最贴合来源的一条，形态与时长按复杂度定；它一出来就可以先复制去 NotebookLM 试，不必等其余三条。",
+    failedLabel: "失败，可重新生成或用微调变体补",
+  },
+  {
+    name: "短版",
+    meaning: "换一个形态的精华版，时长更短；适合先试听声音与音乐，或快速分享给朋友。",
+    failedLabel: "失败，可重新生成或用微调变体补",
+  },
+  {
+    name: "深度版",
+    meaning: "再换形态与冲突角度，机制、证据、反方逐项展开；复杂论文这一条优先 30 分钟细讲。",
+    failedLabel: "失败，可重新生成或用微调变体补",
+  },
+  {
+    name: "冒险版",
+    meaning: "最戏剧化、最适合转发的一条，或拆成系列的第一集；护栏一条不少，只是打法更野。",
+    failedLabel: "失败，可重新生成或用微调变体补",
+  },
+];
+
+function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} 秒`;
+  return `${Math.floor(s / 60)} 分 ${String(s % 60).padStart(2, "0")} 秒`;
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+function ProcessStepper({
+  title,
+  subtitle,
+  meta,
+  steps,
+  totalStartedAt,
+  totalEndedAt,
+}: {
+  title: string;
+  subtitle: string;
+  meta: StepMeta[];
+  steps: StepState[];
+  totalStartedAt: number | null;
+  totalEndedAt: number | null;
+}) {
+  const active = steps.some((s) => s.status === "running" || s.status === "retrying");
+  const now = useNow(active);
+  const done = steps.filter((s) => s.status === "done").length;
+  const totalMs = totalStartedAt == null ? null : (totalEndedAt ?? now) - totalStartedAt;
+  return (
+    <section
+      aria-label={title}
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5"
+    >
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <p className="font-display text-lg text-[var(--text)]">{title}</p>
+        <p aria-live="polite" className="ml-auto text-sm text-[var(--dim)]">
+          已完成 {done}/{steps.length}
+          {totalMs != null && (
+            <>
+              {" · "}
+              {active ? "已用" : "总耗时"} {formatElapsed(totalMs)}
+            </>
+          )}
+        </p>
+      </div>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{subtitle}</p>
+      <div
+        role="progressbar"
+        aria-label={`${title}进度`}
+        aria-valuemin={0}
+        aria-valuemax={steps.length}
+        aria-valuenow={done}
+        className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]"
+      >
+        <div
+          className="h-full rounded-full bg-[var(--teal)] transition-all duration-500"
+          style={{ width: `${steps.length ? (done / steps.length) * 100 : 0}%` }}
+        />
+      </div>
+      <ol className="mt-4 flex flex-col">
+        {steps.map((step, i) => {
+          const m = meta[i];
+          if (!m) return null;
+          const elapsed =
+            step.startedAt == null ? null : (step.endedAt ?? now) - step.startedAt;
+          const statusLabel =
+            step.status === "waiting"
+              ? "等待中"
+              : step.status === "running"
+                ? "进行中"
+                : step.status === "retrying"
+                  ? "这一步失败了，正在重试"
+                  : step.status === "done"
+                    ? "已完成"
+                    : m.failedLabel;
+          const circleClass =
+            step.status === "done"
+              ? "border-[var(--teal)] bg-[var(--teal)] text-white"
+              : step.status === "running" || step.status === "retrying"
+                ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--accent-strong)]"
+                : step.status === "failed"
+                  ? "border-[var(--danger)] text-[var(--danger)]"
+                  : "border-[var(--border)] text-[var(--dim)]";
+          const statusClass =
+            step.status === "done"
+              ? "text-[var(--teal)]"
+              : step.status === "running" || step.status === "retrying"
+                ? "text-[var(--accent-strong)]"
+                : step.status === "failed"
+                  ? "text-[var(--danger)]"
+                  : "text-[var(--dim)]";
+          return (
+            <li key={m.name} className="relative flex gap-3 pb-4 last:pb-0">
+              {i < steps.length - 1 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-[15px] top-9 w-px bg-[var(--border)]"
+                />
+              )}
+              <span
+                aria-hidden="true"
+                className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-[var(--surface)] text-sm font-semibold ${circleClass}`}
+              >
+                {step.status === "done" ? (
+                  <Check size={16} />
+                ) : step.status === "running" || step.status === "retrying" ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : step.status === "failed" ? (
+                  <AlertCircle size={16} />
+                ) : (
+                  i + 1
+                )}
+              </span>
+              <div className="min-w-0 flex-1 pt-0.5">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span
+                    className={`font-medium ${
+                      step.status === "waiting" ? "text-[var(--dim)]" : "text-[var(--text)]"
+                    }`}
+                  >
+                    第 {i + 1} 步 · {m.name}
+                  </span>
+                  <span className={`text-xs font-medium ${statusClass}`}>{statusLabel}</span>
+                  {elapsed != null && (
+                    <span className="ml-auto text-xs text-[var(--dim)]">
+                      {step.status === "running" || step.status === "retrying"
+                        ? `已用 ${formatElapsed(elapsed)}`
+                        : `耗时 ${formatElapsed(elapsed)}`}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-sm leading-relaxed text-[var(--dim)]">{m.meaning}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 function ConceptCard({
   concept,
   isLead,
@@ -123,6 +310,7 @@ function ConceptCard({
     concept: Concept,
     instruction: string,
     targetDuration: number | null,
+    onRetry: () => void,
   ) => Promise<void>;
 }) {
   const [copied, setCopied] = useState(false);
@@ -132,6 +320,7 @@ function ConceptCard({
   const [targetDuration, setTargetDuration] = useState<number | null>(null);
   const [refining, setRefining] = useState(false);
   const [refineError, setRefineError] = useState("");
+  const [refineStep, setRefineStep] = useState<StepState | null>(null);
 
   const dims: Array<[string, string]> = [
     ["形态", concept.dimensions.format],
@@ -278,7 +467,11 @@ function ConceptCard({
           <textarea
             id={`refine-${concept.id}`}
             value={instruction}
-            onChange={(e) => setInstruction(e.target.value)}
+            onChange={(e) => {
+              setInstruction(e.target.value);
+              if (refineStep && refineStep.status !== "running" && refineStep.status !== "retrying")
+                setRefineStep(null);
+            }}
             rows={2}
             maxLength={500}
             placeholder="例如：把开场换到机场场景，结尾加一份 90 天行动清单"
@@ -307,18 +500,44 @@ function ConceptCard({
               {refineError}
             </p>
           )}
+          {refineStep && (
+            <div className="mt-3">
+              <ProcessStepper
+                title="微调变体进度"
+                subtitle="单步迭代：保留原构思的核心张力，只按你的要求改该改的部分；好了会出现在这一组里并高亮。"
+                meta={[
+                  {
+                    name: "生成变体",
+                    meaning: `在《${concept.title}》基础上迭代，六维与提示词一起调整到位，不推倒重来。`,
+                    failedLabel: "失败，要求还在，可再试一次",
+                  },
+                ]}
+                steps={[refineStep]}
+                totalStartedAt={refineStep.startedAt}
+                totalEndedAt={refineStep.endedAt}
+              />
+            </div>
+          )}
           <button
             type="button"
             disabled={refining || !instruction.trim()}
             onClick={async () => {
               setRefineError("");
               setRefining(true);
+              setRefineStep({ status: "running", startedAt: Date.now(), endedAt: null });
               try {
-                await onRefine(concept, instruction.trim(), targetDuration);
+                await onRefine(concept, instruction.trim(), targetDuration, () =>
+                  setRefineStep((prev) => (prev ? { ...prev, status: "retrying" } : prev)),
+                );
+                setRefineStep((prev) =>
+                  prev ? { ...prev, status: "done", endedAt: Date.now() } : prev,
+                );
                 setInstruction("");
                 setTargetDuration(null);
-                setShowRefine(false);
               } catch (e) {
+                setRefineStep((prev) =>
+                  prev ? { ...prev, status: "failed", endedAt: Date.now() } : prev,
+                );
                 setRefineError(e instanceof Error ? e.message : "生成变体失败，请重试");
               } finally {
                 setRefining(false);
@@ -331,7 +550,7 @@ function ConceptCard({
             ) : (
               <Sparkles size={16} aria-hidden="true" />
             )}
-            {refining ? "正在迭代，约一分钟…" : "生成变体"}
+            {refining ? "正在迭代，进度见上方…" : "生成变体"}
           </button>
         </div>
       )}
@@ -356,6 +575,7 @@ function GenerationBlock({
     concept: Concept,
     instruction: string,
     targetDuration: number | null,
+    onRetry: () => void,
   ) => Promise<void>;
   onDelete: (generationId: number) => void;
 }) {
@@ -443,8 +663,8 @@ function GenerationBlock({
               concept={concept}
               isLead={i === 0}
               onToggleFavorite={onToggleFavorite}
-              onRefine={(c, instruction, targetDuration) =>
-                onRefine(generation, c, instruction, targetDuration)
+              onRefine={(c, instruction, targetDuration, onRetry) =>
+                onRefine(generation, c, instruction, targetDuration, onRetry)
               }
             />
           </div>
@@ -684,7 +904,7 @@ function SettingsPanel({
             className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-base outline-none focus:border-[var(--accent)]"
           />
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">
-            一次生成会并行调用模型 5 次（读法 + 四条构思），质量门不合格时还会重试；请留意你的额度与限流。
+            一次生成会依次调用模型 5 次（先蒸馏简报，再逐条写四条构思），失败时会自动重试一次；进度在结果区的步进器里实时显示。请留意你的额度与限流。
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -756,7 +976,10 @@ export function App() {
   const [generating, setGenerating] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [fileNote, setFileNote] = useState("");
-  const [genLine, setGenLine] = useState(0);
+  const [steps, setSteps] = useState<StepState[] | null>(null);
+  const [genStartedAt, setGenStartedAt] = useState<number | null>(null);
+  const [genEndedAt, setGenEndedAt] = useState<number | null>(null);
+  const [genError, setGenError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -768,16 +991,6 @@ export function App() {
   useEffect(() => {
     saveHistory(generations);
   }, [generations]);
-
-  useEffect(() => {
-    if (!generating) return;
-    setGenLine(0);
-    const t = window.setInterval(
-      () => setGenLine((v) => Math.min(v + 1, GENERATING_LINES.length - 1)),
-      16000,
-    );
-    return () => window.clearInterval(t);
-  }, [generating]);
 
   const current = generations.find((g) => g.id === currentId) ?? null;
 
@@ -810,6 +1023,7 @@ export function App() {
     concept: Concept,
     instruction: string,
     targetDuration: number | null,
+    onRetry: () => void,
   ) => {
     const variant = await refineConcept(
       settings,
@@ -817,6 +1031,7 @@ export function App() {
       concept,
       instruction,
       targetDuration,
+      onRetry,
     );
     setGenerations((prev) =>
       prev.map((gen) =>
@@ -894,30 +1109,80 @@ export function App() {
       return;
     }
     setFormError("");
+    setGenError("");
     setGenerating(true);
+    setHighlightId(null);
+    setTab("result");
+    const startedAt = Date.now();
+    setGenStartedAt(startedAt);
+    setGenEndedAt(null);
+    setSteps(
+      STEP_META.map((_, i) =>
+        i === 0 ? { status: "running", startedAt, endedAt: null } : waitingStep(),
+      ),
+    );
+    window.setTimeout(
+      () => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80,
+    );
     try {
-      const generation = await generateConcepts(settings, {
-        title: title.trim(),
-        sourceType: sourceType === "其他" && customType.trim() ? customType.trim() : sourceType,
-        audience,
-        language,
-        mode,
-        body: body.trim(),
-      });
-      setGenerations((prev) => [generation, ...prev]);
-      setCurrentId(generation.id);
-      setHighlightId(null);
-      setTab("result");
-      window.setTimeout(
-        () => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
-        80,
+      const generation = await generateConcepts(
+        settings,
+        {
+          title: title.trim(),
+          sourceType: sourceType === "其他" && customType.trim() ? customType.trim() : sourceType,
+          audience,
+          language,
+          mode,
+          body: body.trim(),
+        },
+        ({ step, status, generation: partial }) => {
+          setSteps((prev) =>
+            prev
+              ? prev.map((st, i) => {
+                  if (i !== step) return st;
+                  if (status === "running")
+                    return { status, startedAt: st.startedAt ?? Date.now(), endedAt: null };
+                  if (status === "retrying") return { ...st, status };
+                  return { ...st, status, endedAt: Date.now() };
+                })
+              : prev,
+          );
+          if (partial) {
+            setGenerations((prev) => {
+              const rest = prev.filter((g) => g.id !== partial.id);
+              return [partial, ...rest];
+            });
+            setCurrentId(partial.id);
+          }
+        },
       );
+      setGenerations((prev) => [
+        generation,
+        ...prev.filter((g) => g.id !== generation.id),
+      ]);
+      setCurrentId(generation.id);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : "生成失败，请稍后再试一次");
+      setGenError(
+        e instanceof Error
+          ? e.message
+          : "生成失败，请稍后再试一次。你的输入都还在，回到上方输入台可重新生成。",
+      );
     } finally {
+      setGenEndedAt(Date.now());
       setGenerating(false);
     }
   };
+
+  const activeStepIndex = steps?.findIndex(
+    (step) => step.status === "running" || step.status === "retrying",
+  );
+  const activeStepLabel =
+    steps && activeStepIndex != null && activeStepIndex >= 0
+      ? `第 ${activeStepIndex + 1}/5 步：${STEP_META[activeStepIndex]?.name ?? ""}${
+          steps[activeStepIndex]?.status === "retrying" ? "（重试中）" : ""
+        }，进度见下方…`
+      : "正在生成，进度见下方…";
 
   const modeTabs: Array<[Mode, string, string]> = [
     ["text", "粘贴文本", "文章、帖子、会话、字幕…"],
@@ -1141,7 +1406,7 @@ export function App() {
             {generating ? (
               <>
                 <EqBars />
-                <span>{GENERATING_LINES[genLine]}</span>
+                <span>{activeStepLabel}</span>
               </>
             ) : (
               <>
@@ -1152,7 +1417,7 @@ export function App() {
           </button>
           <p className="mt-2 text-center text-xs text-[var(--dim)]">
             {generating
-              ? "四条完整构思需要约 1–3 分钟（长材料先蒸馏再构思），别关页面。"
+              ? "分五步生成，进度在下方步进器里实时显示；每条好了立刻出现，别关页面。"
               : currentKey(settings)
                 ? "每条附 5 / 10 / 20 / 30 / 40 分钟时长推荐，形态各不相同；复杂论文会有 30 分钟细讲版。"
                 : "先填好上方 API Key 才能生成；没有 Key 时不会假装生成。"}
@@ -1188,6 +1453,23 @@ export function App() {
         </div>
 
         <div ref={resultRef} className="mt-5 scroll-mt-4">
+          {tab === "result" && steps && (
+            <div className="mb-5">
+              <ProcessStepper
+                title="制作进度"
+                subtitle="五步依次进行：先蒸馏简报，再逐条写四种形态。每完成一条立刻出现在下方并打勾，可以先复制使用，不必等全部做完。"
+                meta={STEP_META}
+                steps={steps}
+                totalStartedAt={genStartedAt}
+                totalEndedAt={genEndedAt}
+              />
+              {genError && (
+                <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
+                  {genError}
+                </p>
+              )}
+            </div>
+          )}
           {tab === "result" &&
             (current ? (
               <GenerationBlock
@@ -1198,7 +1480,7 @@ export function App() {
                 onRefine={handleRefine}
                 onDelete={deleteGeneration}
               />
-            ) : (
+            ) : steps ? null : (
               <div className="rounded-[var(--radius)] border border-dashed border-[var(--border)] p-6 text-center">
                 <AudioLines size={28} className="mx-auto text-[var(--dim)]" aria-hidden="true" />
                 <p className="mt-3 text-base text-[var(--dim)]">
@@ -1259,8 +1541,8 @@ export function App() {
                       concept={concept}
                       isLead={false}
                       onToggleFavorite={toggleFavorite}
-                      onRefine={(c, instruction, targetDuration) =>
-                        handleRefine(gen, c, instruction, targetDuration)
+                      onRefine={(c, instruction, targetDuration, onRetry) =>
+                        handleRefine(gen, c, instruction, targetDuration, onRetry)
                       }
                     />
                   </div>

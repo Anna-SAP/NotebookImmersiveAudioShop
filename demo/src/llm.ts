@@ -449,6 +449,7 @@ function callModel(
 async function withRetry<T>(
   attempts: number,
   fn: (attempt: number) => Promise<T>,
+  onRetry?: () => void,
 ): Promise<T> {
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -459,8 +460,10 @@ async function withRetry<T>(
       // Key/模型名这类配置错误重试也没用，直接抛。
       if (e instanceof Error && /API Key|找不到这个模型|还没填|请切换|填错接口/.test(e.message))
         throw e;
-      if (attempt < attempts)
+      if (attempt < attempts) {
+        onRetry?.();
         await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      }
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
@@ -606,9 +609,18 @@ function toConcept(
   };
 }
 
+/** 生成进度事件：step 0=蒸馏简报，1–4=首选/短版/深度版/冒险版。
+ * generation 是当前已完成部分的快照，界面据此让构思逐条出现。 */
+export interface GenerateProgress {
+  step: number;
+  status: "running" | "retrying" | "done" | "failed";
+  generation: Generation | null;
+}
+
 export async function generateConcepts(
   settings: Settings,
   args: GenerateArgs,
+  onProgress?: (progress: GenerateProgress) => void,
 ): Promise<Generation> {
   let basis: Basis = "text";
   let bodyForModel = args.body;
@@ -638,8 +650,13 @@ export async function generateConcepts(
 
   // 阶段一：单路蒸馏（按段压缩到 24k，重试时降到 14k）出简报+读法；
   // 阶段二只拿简报写四条构思，不再每路携带 16k 原文。
-  const distilled = distillOf(
-    await withRetry(2, (attempt) =>
+  onProgress?.({ step: 0, status: "running", generation: null });
+  let distilled: ReturnType<typeof distillOf>;
+  try {
+    distilled = distillOf(
+      await withRetry(
+        2,
+        (attempt) =>
       callModel(
         settings,
         `${sourceBrief({
@@ -651,10 +668,29 @@ export async function generateConcepts(
           basis,
         })}\n\n四条构思的分工是：首选（20 或 30 分钟按复杂度）、短版（换形态的精华版）、深度版（30/40 分钟细讲，重人物与核查）、冒险版（最适合分享或系列第一集）。请先写制作人读法（不要写死具体分钟数，时长以每条卡片为准），再写制作简报。`,
         "distill",
-        DISTILL_SYSTEM,
+          DISTILL_SYSTEM,
+        ),
+        () => onProgress?.({ step: 0, status: "retrying", generation: null }),
       ),
-    ),
-  );
+    );
+  } catch (e) {
+    onProgress?.({ step: 0, status: "failed", generation: null });
+    throw e;
+  }
+  const generation: Generation = {
+    id: nextId(),
+    sourceTitle: title,
+    sourceType: args.sourceType,
+    audience: args.audience,
+    language: args.language,
+    sourceInput: args.body.slice(0, 30000),
+    sourceUrl,
+    basis,
+    reading: distilled.reading,
+    createdAt: new Date().toISOString(),
+    concepts: [],
+  };
+  onProgress?.({ step: 0, status: "done", generation: { ...generation, concepts: [] } });
   const brief = sourceBrief({
     title,
     sourceType: args.sourceType,
@@ -681,20 +717,45 @@ export async function generateConcepts(
         ? "\n\n本来源是复杂长来源，首选可直接取 30 分钟细讲（机制与证据都展开），不必压回 20 分钟；取 30 时提示词按细讲档真扩容（最多 5 章、每章四段展开、标注约略分钟数）。"
         : "";
   const slotConcept = (i: number, attempts: number) =>
-    withRetry(attempts, async () =>
-      conceptOf(
-        await callModel(
-          settings,
-          `${brief}\n\n${SLOTS[i]}${avoidNote()}${durationNote(i)}\n只写这一条构思。`,
-          "concept",
+    withRetry(
+      attempts,
+      async () =>
+        conceptOf(
+          await callModel(
+            settings,
+            `${brief}\n\n${SLOTS[i]}${avoidNote()}${durationNote(i)}\n只写这一条构思。`,
+            "concept",
+          ),
         ),
-      ),
+      () =>
+        onProgress?.({
+          step: i + 1,
+          status: "retrying",
+          generation: { ...generation, concepts: [...generation.concepts] },
+        }),
     );
   for (let i = 0; i < settled.length; i++) {
+    onProgress?.({
+      step: i + 1,
+      status: "running",
+      generation: { ...generation, concepts: [...generation.concepts] },
+    });
     try {
       settled[i] = await slotConcept(i, 2);
+      const draft = settled[i];
+      if (draft) generation.concepts.push(toConcept(draft, null, null));
+      onProgress?.({
+        step: i + 1,
+        status: "done",
+        generation: { ...generation, concepts: [...generation.concepts] },
+      });
     } catch {
       // 单条最终失败不拖垮整组，下面在读法里如实说明。
+      onProgress?.({
+        step: i + 1,
+        status: "failed",
+        generation: { ...generation, concepts: [...generation.concepts] },
+      });
     }
   }
   const rawDrafts = settled.filter((c): c is ConceptDraft => c != null);
@@ -704,23 +765,9 @@ export async function generateConcepts(
     );
 
   const drafts = rawDrafts;
-
-  return {
-    id: nextId(),
-    sourceTitle: title,
-    sourceType: args.sourceType,
-    audience: args.audience,
-    language: args.language,
-    sourceInput: args.body.slice(0, 30000),
-    sourceUrl,
-    basis,
-    reading:
-      drafts.length < 4
-        ? `${distilled.reading}（有 ${4 - drafts.length} 条构思这次没生成出来，已先给出其余 ${drafts.length} 条；可以用「微调变体」补，或重新生成。）`
-        : distilled.reading,
-    createdAt: new Date().toISOString(),
-    concepts: drafts.map((d) => toConcept(d, null, null)),
-  };
+  if (drafts.length < 4)
+    generation.reading = `${distilled.reading}（有 ${4 - drafts.length} 条构思这次没生成出来，已先给出其余 ${drafts.length} 条；可以用「微调变体」补，或重新生成。）`;
+  return generation;
 }
 
 export async function refineConcept(
@@ -729,6 +776,7 @@ export async function refineConcept(
   parent: Concept,
   instruction: string,
   targetDuration: number | null,
+  onRetry?: () => void,
 ): Promise<Concept> {
   const brief = sourceBrief({
     title: generation.sourceTitle,
@@ -744,12 +792,15 @@ export async function refineConcept(
 
   let raw: unknown;
   try {
-    raw = await withRetry(2, () =>
-      callModel(
-        settings,
-        `${brief}\n\n\n节目名：《${parent.title}》\n形态：${parent.format}\n时长：${parent.durationMin} 分钟\n现有提示词：\n${parent.prompt}\n\n\n${instruction}${durationNote}\n\n请在现有构思基础上迭代出一条变体：保留它成立的核心（张力、好钩子、好结构），只按要求改变该变的部分，并把连带受影响的六维一起调整到位。不要推倒重来，也不要只换形容词。`,
-        "variant",
-      ),
+    raw = await withRetry(
+      2,
+      () =>
+        callModel(
+          settings,
+          `${brief}\n\n\n节目名：《${parent.title}》\n形态：${parent.format}\n时长：${parent.durationMin} 分钟\n现有提示词：\n${parent.prompt}\n\n\n${instruction}${durationNote}\n\n请在现有构思基础上迭代出一条变体：保留它成立的核心（张力、好钩子、好结构），只按要求改变该变的部分，并把连带受影响的六维一起调整到位。不要推倒重来，也不要只换形容词。`,
+          "variant",
+        ),
+      onRetry,
     );
   } catch (e) {
     if (e instanceof Error && /API Key|找不到这个模型|还没填|请切换|填错接口/.test(e.message))
