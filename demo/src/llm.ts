@@ -11,8 +11,8 @@
 // Key 只从 localStorage 读、只发往用户所选接口，不进仓库、不进构建产物。
 //
 // 生成流程与空间版 server/src/actions.ts 对齐：先单路蒸馏出制作简报+读法，
-// 再分两批生成四槽位（每路重试），每条过 conceptIssues 质量门，
-// 不合格带缺项修复一次，修复失败保留原稿。
+// 再逐条顺序生成四槽位（每路重试，单条失败不拖垮整组）。
+// 空间版因正式环境单请求超时改为客户端串联五步短 action；demo 浏览器直连无此限制，流程与提示词保持对齐。
 
 import {
   CONCEPT_JSON_SHAPE,
@@ -37,7 +37,7 @@ import {
   type Settings,
 } from "./types";
 
-const DURATIONS = [5, 10, 20, 40] as const;
+const DURATIONS = [5, 10, 20, 30, 40] as const;
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 type SchemaKind = "concept" | "distill" | "variant";
@@ -49,7 +49,7 @@ const JSON_SHAPES: Record<SchemaKind, string> = {
 };
 
 // Gemini responseSchema（OpenAPI 子集）。durationMin 用 INTEGER + 说明约束，
-// 客户端再吸附到 5/10/20/40。
+// 客户端再吸附到 5/10/20/30/40。
 const GEMINI_CONCEPT_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -57,7 +57,7 @@ const GEMINI_CONCEPT_SCHEMA = {
     format: { type: "STRING", description: "形态短名" },
     durationMin: {
       type: "INTEGER",
-      description: "推荐时长，只能是 5、10、20、40 之一",
+      description: "推荐时长，只能是 5、10、20、30、40 之一；复杂论文/长报告的细讲档取 30，足够长才 40",
     },
     durationReason: { type: "STRING", description: "为什么是这个时长，一两句中文" },
     audienceFit: { type: "STRING", description: "适合谁、在什么场景听，一句话中文" },
@@ -108,7 +108,7 @@ const GEMINI_SCHEMAS: Record<SchemaKind, unknown> = {
       digest: {
         type: "STRING",
         description:
-          "制作简报，中文 1800-3200 字：核心张力、关键数字与出处、人物立场、图注发现、场景原话、争议与证据强弱、章节候选",
+          "制作简报，中文 1400-2400 字：核心张力、关键数字与出处、人物立场、图注发现、场景原话、争议与证据强弱、章节候选",
       },
     },
     required: ["reading", "digest"],
@@ -295,7 +295,7 @@ const ANTHROPIC_CONCEPT_SCHEMA = {
     format: { type: "string", description: "形态短名" },
     durationMin: {
       type: "integer",
-      description: "推荐时长，只能是 5、10、20、40 之一",
+      description: "推荐时长，只能是 5、10、20、30、40 之一；复杂论文/长报告的细讲档取 30，足够长才 40",
     },
     durationReason: { type: "string", description: "为什么是这个时长，一两句中文" },
     audienceFit: { type: "string", description: "适合谁、在什么场景听，一句话中文" },
@@ -346,7 +346,7 @@ const ANTHROPIC_SCHEMAS: Record<SchemaKind, unknown> = {
       digest: {
         type: "string",
         description:
-          "制作简报，中文 1800-3200 字：核心张力、关键数字与出处、人物立场、图注发现、场景原话、争议与证据强弱、章节候选",
+          "制作简报，中文 1400-2400 字：核心张力、关键数字与出处、人物立场、图注发现、场景原话、争议与证据强弱、章节候选",
       },
     },
     required: ["reading", "digest"],
@@ -647,9 +647,9 @@ export async function generateConcepts(
           sourceType: args.sourceType,
           audience: args.audience,
           language: args.language,
-          body: compressSource(bodyForModel, attempt === 2 ? 14000 : 24000),
+          body: compressSource(bodyForModel, attempt === 2 ? 14000 : 20000),
           basis,
-        })}\n\n四条构思的分工是：首选（甜点位时长）、短版（换形态的精华版）、深度版（重人物与核查）、冒险版（最适合分享或系列第一集）。请先写制作人读法（不要写死具体分钟数，时长以每条卡片为准），再写制作简报。`,
+        })}\n\n四条构思的分工是：首选（20 或 30 分钟按复杂度）、短版（换形态的精华版）、深度版（30/40 分钟细讲，重人物与核查）、冒险版（最适合分享或系列第一集）。请先写制作人读法（不要写死具体分钟数，时长以每条卡片为准），再写制作简报。`,
         "distill",
         DISTILL_SYSTEM,
       ),
@@ -660,7 +660,7 @@ export async function generateConcepts(
     sourceType: args.sourceType,
     audience: args.audience,
     language: args.language,
-    body: `【制作简报（已从来源蒸馏，NotebookLM 里有来源全文；构思只依据简报里的事实，数字与专名照简报写，不要编造简报之外的细节）】\n${distilled.digest.slice(0, 6000)}`,
+    body: `【制作简报（已从来源蒸馏，NotebookLM 里有来源全文；构思只依据简报里的事实，数字与专名照简报写，不要编造简报之外的细节）】\n${distilled.digest.slice(0, 4000)}`,
     basis,
   });
 
@@ -672,27 +672,27 @@ export async function generateConcepts(
       .map((c) => `《${c.title}》（${c.format}，${c.durationMin} 分钟，钩子：${c.hook}）`)
       .join("；")}。你的形态、冷开场事件与时长尽量与它们拉开，不要用同一个开场事件。`;
   };
+  const isComplexLong =
+    bodyForModel.length > 6000 || /论文|报告|教材|杂志/.test(args.sourceType);
+  const durationNote = (i: number) =>
+    isComplexLong && i === 2
+      ? "\n\n【硬性时长要求】本来源是复杂长来源，这条深度版 durationMin 必须是 30 或 40（优先 30 分钟细讲，足够长能分章复盘才 40），提示词按细讲档真扩容：30 分钟最多 5 章、40 分钟最多 6 章，每章场景/机制/证据/反方四段展开、每章标注约略分钟数、写明用满全长。不许给 20 分钟。"
+      : isComplexLong && i === 0
+        ? "\n\n本来源是复杂长来源，首选可直接取 30 分钟细讲（机制与证据都展开），不必压回 20 分钟；取 30 时提示词按细讲档真扩容（最多 5 章、每章四段展开、标注约略分钟数）。"
+        : "";
   const slotConcept = (i: number, attempts: number) =>
     withRetry(attempts, async () =>
       conceptOf(
         await callModel(
           settings,
-          `${brief}\n\n${SLOTS[i]}${avoidNote()}\n只写这一条构思。`,
+          `${brief}\n\n${SLOTS[i]}${avoidNote()}${durationNote(i)}\n只写这一条构思。`,
           "concept",
         ),
       ),
     );
-  for (const batch of [[0, 1], [2, 3]] as const) {
-    const outcomes = await Promise.allSettled(batch.map((i) => slotConcept(i, 2)));
-    outcomes.forEach((outcome, k) => {
-      const i = batch[k] ?? 0;
-      if (outcome.status === "fulfilled") settled[i] = outcome.value;
-    });
-  }
   for (let i = 0; i < settled.length; i++) {
-    if (settled[i]) continue;
     try {
-      settled[i] = await slotConcept(i, 1);
+      settled[i] = await slotConcept(i, 2);
     } catch {
       // 单条最终失败不拖垮整组，下面在读法里如实说明。
     }
@@ -703,28 +703,7 @@ export async function generateConcepts(
       "生成构思失败，模型服务可能正忙或超时。你的输入都还在，请稍等片刻再点一次生成；若反复失败，可以把来源内容缩短一些，或改用「标题+简介」模式。",
     );
 
-  const drafts: ConceptDraft[] = [];
-  for (const draft of rawDrafts) {
-    const issues = conceptIssues(draft);
-    if (issues.length === 0) {
-      drafts.push(draft);
-      continue;
-    }
-    try {
-      const repaired = await withRetry(2, async () =>
-        conceptOf(
-          await callModel(
-            settings,
-            `${brief}\n\n你上一版这条构思有这些问题，请修好后重新给出完整的一条：\n${issues.join("\n")}\n\n上一版提示词：\n${draft.prompt}`,
-            "concept",
-          ),
-        ),
-      );
-      drafts.push(repaired);
-    } catch {
-      drafts.push(draft);
-    }
-  }
+  const drafts = rawDrafts;
 
   return {
     id: nextId(),
@@ -756,11 +735,11 @@ export async function refineConcept(
     sourceType: generation.sourceType,
     audience: generation.audience,
     language: generation.language,
-    body: compressSource(generation.sourceInput, 10000),
+    body: compressSource(generation.sourceInput, 8000),
     basis: generation.basis,
   });
   const durationNote = targetDuration
-    ? `\n目标时长：${targetDuration} 分钟（按这个时长重构章节密度，不要只是把原稿拉长或压缩）。`
+    ? `\n目标时长：${targetDuration} 分钟（按这个时长重构章节密度，不要只是把原稿拉长或压缩，更不许只改开头分钟数。${targetDuration >= 30? "这是细讲档：真扩容——30 分钟最多 5 章、40 分钟最多 6 章，每章场景/机制/证据/反方四段展开，图注/表格逐项讲、补方法细节与局限，每章标注约略分钟数并写明用满全长、不提前收尾；提示词篇幅随之增长（30 分钟约 3000-4200 字符、40 分钟约 3600-5000）。禁止靠放慢语速、重复、寒暄凑时长。": ""}）`
     : "";
 
   let raw: unknown;

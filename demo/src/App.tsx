@@ -57,6 +57,7 @@ const REFINE_PRESETS = [
   "加一个人物故事做情感落点",
   "更适合分享转发：钩子更狠、金句更集中",
   "更克制更专业：减少戏剧化、加强证据",
+ "扩到 30 分钟细讲：加章，机制/证据/反方逐项展开",
 ];
 const GENERATING_LINES = [
   "在读你的来源，蒸馏核心张力与关键数字…",
@@ -257,7 +258,10 @@ function ConceptCard({
               <button
                 key={preset}
                 type="button"
-                onClick={() => setInstruction(preset)}
+                onClick={() => {
+ setInstruction(preset);
+ if (preset.startsWith("扩到 30")) setTargetDuration(30);
+}}
                 className={`rounded-full border px-3 py-1.5 text-sm ${
                   instruction === preset
                     ? "border-[var(--accent)] bg-[var(--surface-2)] text-[var(--text)]"
@@ -282,7 +286,7 @@ function ConceptCard({
           />
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span className="text-sm text-[var(--dim)]">改时长：</span>
-            {[null, 5, 10, 20, 40].map((d) => (
+            {[null, 5, 10, 20, 30, 40].map((d) => (
               <button
                 key={String(d)}
                 type="button"
@@ -1150,7 +1154,7 @@ export function App() {
             {generating
               ? "四条完整构思需要约 1–3 分钟（长材料先蒸馏再构思），别关页面。"
               : currentKey(settings)
-                ? "每条附 5 / 10 / 20 / 40 分钟时长推荐，形态各不相同。"
+                ? "每条附 5 / 10 / 20 / 30 / 40 分钟时长推荐，形态各不相同；复杂论文会有 30 分钟细讲版。"
                 : "先填好上方 API Key 才能生成；没有 Key 时不会假装生成。"}
           </p>
         </section>
@@ -1268,7 +1272,7 @@ export function App() {
         <footer className="mt-12 border-t border-[var(--border)] pt-4 text-sm leading-relaxed text-[var(--dim)]">
           <p>
             用法：NotebookLM 里选 Immersive → Custom，粘贴提示词，Length 按卡片推荐选。先用 5
-            分钟试听声音与音乐，满意再放大到推荐时长；40 分钟只给能分章复盘的长材料。
+            分钟试听声音与音乐，满意再放大到推荐时长；复杂论文选 30 分钟细讲版（机制/证据/反方都展开），40 分钟只给能分章复盘的长材料。只改提示词开头的分钟数没用——长版靠加章和细节扩容，工坊已按细讲档写好。
           </p>
           <p className="mt-2">
             网页 demo 说明：纯静态页面，生成用你自己的 API Key 直连模型接口；历史与收藏只存在这台设备的浏览器里，换设备或清缓存会消失。
